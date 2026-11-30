@@ -1,6 +1,6 @@
 # TapeForge
 
-TapeForge 是一个 X Layer 静态站点 CLI：把静态站点压缩成 TapePack 档案（打包管线同步自 `@tapepack/core@0.2.4`，已内置在 `lib/upstream/`，并移除了它的收费层），检查链上发布计划，并用本地私钥或 OnchainOS Agent 钱包发布到 X Layer；`--agent` 发布时 Gas 由 Gas Station 代付。
+TapeForge 是一个 X Layer 静态站点 CLI：把静态站点压缩成 TapePack 档案（打包管线同步自 `@tapepack/core@0.2.4`，已内置在 `lib/upstream/`），检查链上发布计划，并用本地私钥或 OnchainOS Agent 钱包发布到 X Layer；`--agent` 发布时 Gas 由 Gas Station 代付。
 
 仓库根目录现在就是 npm 包根目录，可以直接从 GitHub 安装，不需要下载预编译二进制。
 
@@ -136,7 +136,7 @@ tapeforge publish ./.tapepack --site 27.2.2 --agent --yes
 tapeforge deploy ./mysite --site 27.2.2 --agent --out ./.tapepack --yes
 ```
 
-`--agent` 模式下 Gas Station 代付 Gas，CLI 不收服务费；`--key` 模式由钱包自付 Gas。
+`--agent` 模式下 Gas Station 代付 Gas；`--key` 模式由钱包自付 Gas。
 
 ### 增量部署（只传变化的文件）
 
@@ -243,7 +243,7 @@ contract    合约编译 / 部署 / 调用（owner 可选钱包或站点容器�
 cli.mjs                  CLI 入口
 bootstrap.mjs            环境自检 / 首次安装
 lib/                     压缩、链上计划、发布、电路扫描、合约部署
-lib/upstream/            同步自 @tapepack/core@0.2.4 的完整打包管线（已移除收费层）
+lib/upstream/            同步自 @tapepack/core@0.2.4 的完整打包管线
 vendor/tapekit/          TapeKit 链上读内核（MIT）、vendor/fonts/ 内嵌字体
 scripts/                 辅助脚本
 test/                    测试
@@ -253,16 +253,15 @@ build-binary.mjs         单文件二进制构建脚本
 
 `vendor/` 只保留 TapeKit 链上读内核（MIT）与内嵌字体，不包含前端插件文件；打包管线本体在 `lib/upstream/`，随源码一起发布。`solc` 和 `onchainos` 不打入源码安装包；前者是可选合约编译依赖，后者是外部钱包程序。
 
-## 与上游 @tapepack/core@0.2.4 的同步关系（收费层已移除）
+## 与上游 @tapepack/core@0.2.4 的同步关系
 
 打包管线整体同步自 **`@tapepack/core@0.2.4`**：`pack.mjs`（读取 → L1 资产优化 → 大文件分片 → 分卷装配 → 增量基准 → 入口渲染）、`optimize.mjs`、`text-min.mjs`、`strategy.mjs`、`assemble.mjs`、`firstscreen.mjs`、`tpk.mjs`、`prune.mjs`、`incremental.mjs`、`archive.mjs`、`estimate.mjs`、`chains.mjs`、`chain-read.mjs`、`onchain.mjs`、`deploy-plan.mjs`、`deploy-run.mjs`、`deploy-page.mjs`、`wallet-bridge.mjs` 等，全部放在 `lib/upstream/`，随仓库发布，安装时不拉取该 npm 依赖。
 
-与上游只有两处差异：
+与上游只有一处差异：
 
-- **收费层移除**：上游 `src/fee.mjs` 不随仓库分发；`lib/upstream/fee-off.mjs` 保留同名接口（`serviceFee` / `FEE_TO` / `FEE_RATE_BP` 等），恒返回 0 服务费、不生成任何转账。上游部署流程只在 `feeWei > 0n` 时才收钱，因此永远不会产生服务费。
 - **`prune.mjs` 增加 `keepPaths`**：供 CLI 的 `--keep` 指定不参与裁剪的文件；上游 0.2.4 没有该参数。
 
-升级上游版本时，覆盖 `lib/upstream/` 后重放上面两处差异，再用同一站点做字节级对照。本机实测：同一份站点，我们的 `pack` 与上游 CLI 产出的 `index.html`、`g0.tpk` SHA256 完全一致（此前只有内核四文件时体积差 29%）。压缩、估算、盘点免费，发布只出链上 Gas。
+升级上游版本时，覆盖 `lib/upstream/`，再重放上面这处差异，并用同一站点做字节级对照。本机实测：同一份站点，我们的 `pack` 与上游 CLI 产出的 `index.html`、`g0.tpk` SHA256 完全一致（此前只有内核四文件时体积差 29%）。发布只产生链上 Gas。
 
 ## 安全说明
 
