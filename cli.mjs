@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// TapePack CLI：压缩站点 → 生成部署计划 → 用本地私钥或 OnchainOS Agent 钱包发布到 X Layer。
+// TapeForge CLI：把站点压成 TapePack 档案 → 生成部署计划 → 用本地私钥或 OnchainOS Agent 钱包发布到 X Layer。
 // 不沿用原站服务费。
 
 import fs from 'node:fs';
@@ -43,7 +43,7 @@ const BUNDLED = typeof __TAPEFORGE_BUNDLED__ !== 'undefined'
 const PROG = BUNDLED ? path.basename(process.execPath) : 'tapeforge';
 
 function usage() {
-  console.log(`TapePack CLI（X Layer）
+  console.log(`TapeForge CLI（X Layer）
 
 提示：下面的 ${PROG} 就是当前可执行文件的文件名；Windows 下直接运行 .\\${PROG}。
 

@@ -3,7 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${TAPEPACK_CLI:-$SCRIPT_DIR/..}"
 if [[ ! -f "$ROOT/cli.mjs" ]]; then
-  echo "找不到内置 TapePack CLI：$ROOT/cli.mjs；可用 TAPEPACK_CLI 覆盖路径" >&2
+  echo "找不到内置 TapeForge CLI：$ROOT/cli.mjs；可用 TAPEPACK_CLI 覆盖路径" >&2
   exit 1
 fi
 if ! command -v node >/dev/null 2>&1; then

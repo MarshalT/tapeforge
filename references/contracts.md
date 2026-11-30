@@ -62,7 +62,7 @@ forge init
 ### 编译命令
 
 ```bash
-tapepack contract compile ./my-project --contract MyToken
+tapeforge contract compile ./my-project --contract MyToken
 ```
 
 可选参数：
@@ -95,7 +95,7 @@ tapepack contract compile ./my-project --contract MyToken
 ### 普通钱包：标准 CREATE
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact .tapepack/contracts/MyToken.json \
   --key env:TAPEPACK_PRIVATE_KEY \
   --constructor-args '["0x..."]' \
@@ -111,7 +111,7 @@ tapepack contract deploy \
 ### 普通钱包：CREATE2
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact .tapepack/contracts/MyToken.json \
   --key env:TAPEPACK_PRIVATE_KEY \
   --create2 \
@@ -129,7 +129,7 @@ tapepack contract deploy \
 ### Agent 钱包：默认 CREATE2
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact .tapepack/contracts/MyToken.json \
   --agent \
   --salt my-token-v1 \
@@ -172,7 +172,7 @@ contract MyToken is Ownable {
 部署时把 Agent 钱包地址作为 `initialOwner`：
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact .tapepack/contracts/MyToken.json \
   --agent \
   --constructor-args '["0x<Agent钱包地址>"]' \
@@ -232,17 +232,17 @@ onchainos wallet contract-call --to <factory> --input-data <hex>
 
 ```bash
 # 1) 编译
-tapepack contract compile ./my-project --contract MyToken
+tapeforge contract compile ./my-project --contract MyToken
 
 # 2) 只读演练
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/MyToken.json \
   --agent --salt my-token-v1 \
   --constructor-args '["0x<Agent钱包地址>"]' \
   --dry-run
 
 # 3) 确认费用后真实部署（付费操作）
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/MyToken.json \
   --agent --salt my-token-v1 \
   --constructor-args '["0x<Agent钱包地址>"]' \
@@ -252,7 +252,7 @@ tapepack contract deploy \
 #    index.html / app.js 里填 MyToken 地址和 chainId 196
 
 # 5) 发布静态站到 TapePack 容器
-tapepack deploy ./my-project/site --site 27.2.2 --agent --yes
+tapeforge deploy ./my-project/site --site 27.2.2 --agent --yes
 ```
 
 ## 付费确认

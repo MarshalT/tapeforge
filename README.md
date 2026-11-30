@@ -1,8 +1,10 @@
 # TapeForge
 
-TapeForge 是 TapePack / X Layer 静态站点 CLI。它可以把静态站点压缩成 TapePack 产物，检查链上发布计划，并用本地私钥或 OnchainOS Agent 钱包发布到 X Layer；`--agent` 发布时 Gas 由 Gas Station 代付。
+TapeForge 是一个 X Layer 静态站点 CLI：把静态站点压缩成 TapePack 档案（压缩内核来自 `@tapepack/core`，已内置在 `vendor/tapepack/`），检查链上发布计划，并用本地私钥或 OnchainOS Agent 钱包发布到 X Layer；`--agent` 发布时 Gas 由 Gas Station 代付。
 
 仓库根目录现在就是 npm 包根目录，可以直接从 GitHub 安装，不需要下载预编译二进制。
+
+> 命名约定：**TapeForge** 是本项目的 CLI 与建站/发布工具；**TapePack** 是它使用的压缩档案格式与压缩内核（`@tapepack/core`），已内置在 `vendor/tapepack/`，不需要单独安装。
 
 ## 从 GitHub 安装（推荐开发者）
 
@@ -45,9 +47,9 @@ node cli.mjs doctor
 ```text
 tapeforge/
 ├── SKILL.md
-├── scripts/tapepack        # macOS/Linux 包装脚本
-├── scripts/tapepack.ps1    # Windows PowerShell
-├── scripts/tapepack.cmd    # Windows CMD
+├── scripts/tapeforge        # macOS/Linux 包装脚本
+├── scripts/tapeforge.ps1    # Windows PowerShell
+├── scripts/tapeforge.cmd    # Windows CMD
 ├── assets/                 # 起始站点 + 合约模板
 ├── references/             # 命令、合约、所有权、限制、排错
 ├── cli.mjs                 # CLI 入口
@@ -61,16 +63,16 @@ tapeforge/
 ```bash
 git clone https://github.com/MarshalT/tapeforge.git <skills-root>/tapeforge
 cd <skills-root>/tapeforge
-./scripts/tapepack doctor
+./scripts/tapeforge doctor
 ```
 
 Windows 用：
 
 ```powershell
-.\scripts\tapepack.ps1 doctor
+.\scripts/tapeforge.ps1 doctor
 ```
 
-这样 Agent 可以按 `SKILL.md` 里的预检、建板、发布、合约部署流程工作；`scripts/tapepack` 默认调用仓库根目录的 CLI，不需要再单独设置路径。
+这样 Agent 可以按 `SKILL.md` 里的预检、建板、发布、合约部署流程工作；`scripts/tapeforge` 默认调用仓库根目录的 CLI，不需要再单独设置路径。
 
 > `npm install` 只安装 CLI 入口，不会把 `SKILL.md`、`assets/`、`references/` 装进全局 npm 目录。需要使用技能能力时，用上面的 git clone 方式。
 

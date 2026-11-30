@@ -1,7 +1,7 @@
 # TapePack CLI 命令参考
 
 CLI 目录：技能根目录 `tapeforge/`（`cli.mjs`、`bootstrap.mjs`、`lib/`、`vendor/`）
-Skill 包装：macOS `scripts/tapepack`，Windows `scripts/tapepack.ps1` / `scripts/tapepack.cmd`
+Skill 包装：macOS `scripts/tapeforge`，Windows `scripts/tapeforge.ps1` / `scripts/tapeforge.cmd`
 
 ## 命令
 
@@ -37,7 +37,7 @@ Skill 包装：macOS `scripts/tapepack`，Windows `scripts/tapepack.ps1` / `scri
 
 ## 环境自检 / 首次安装
 
-技能包不携带 `node_modules`。`scripts/tapepack` 在首次调用时会先执行：
+技能包不携带 `node_modules`。`scripts/tapeforge` 在首次调用时会先执行：
 
 ```bash
 node bootstrap.mjs --ensure --quiet
@@ -46,10 +46,10 @@ node bootstrap.mjs --ensure --quiet
 只检查并安装核心依赖 `ethers`；`solc` 默认不装。也可以手动运行：
 
 ```bash
-./scripts/tapepack doctor
-./scripts/tapepack doctor --json
-./scripts/tapepack doctor --fix
-./scripts/tapepack setup --with-contract
+./scripts/tapeforge doctor
+./scripts/tapeforge doctor --json
+./scripts/tapeforge doctor --fix
+./scripts/tapeforge setup --with-contract
 ```
 
 - `doctor`：只检查，不改环境；输出 Node/npm/ethers/solc/onchainos/RPC/目录权限。
@@ -81,8 +81,8 @@ CPU 列表默认缓存到 `~/.tapepack/cpu-cache.json`，缓存按 `chainId + fa
 
 建站请求的默认顺序：先在本地完成站点并 `pack`，不要一开始就查钱包。准备 `publish` / `deploy` 时：
 
-1. `tapepack circuits --chain xlayer --agent --json` 检查 Agent 登录、地址和电路板。
-2. 用户指定了站点时，再 `tapepack plan ./site-tpk --site <站点>` 核对 `owner / opened / canEdit`。
+1. `tapeforge circuits --chain xlayer --agent --json` 检查 Agent 登录、地址和电路板。
+2. 用户指定了站点时，再 `tapeforge plan ./site-tpk --site <站点>` 核对 `owner / opened / canEdit`。
 3. `total=0` 时停止，不自动建板；先问用户购买/受让已有电路板，还是新建（mint 付费，先 dry-run 报价）。
 4. 目标站点不属于当前钱包、未 open 或未 bind 时，先处理对应问题，再发布。
 

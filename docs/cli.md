@@ -21,8 +21,8 @@ node bootstrap.mjs --json --no-rpc
 也可通过包装命令：
 
 ```bash
-./scripts/tapepack doctor
-./scripts/tapepack setup --with-contract
+./scripts/tapeforge doctor
+./scripts/tapeforge setup --with-contract
 ```
 
 `bootstrap.mjs` 只使用 Node 内置模块，可以在依赖缺失时先运行。默认只装核心依赖 `ethers`；`solc` 是可选依赖，只有 `--with-contract` 或合约编译时才安装。
@@ -32,13 +32,13 @@ node bootstrap.mjs --json --no-rpc
 ```bash
 node bootstrap.mjs --fix
 npm link
-tapepack --help
+tapeforge --help
 ```
 
 不安装全局命令时，使用包装脚本或先运行 `node bootstrap.mjs --ensure --quiet`，再执行 `node cli.mjs`。在仓库根目录也可以走 npm 脚本：
 
 ```bash
-npm run --silent tapepack -- pack ./site --out ./.tapepack --json
+npm run --silent pack -- ./site --out ./.tapepack --json
 ```
 
 `--silent` 是必要的：否则 npm 会把脚本头写到 stdout，破坏 JSON 管道。
@@ -169,7 +169,7 @@ node cli.mjs publish ./.tapepack --site 1.2.344 --key env:TAPEPACK_PRIVATE_KEY -
 如果站点已经转到本机 OnchainOS Agent 钱包名下，可以直接用 `--agent`，不用准备私钥：
 
 ```bash
-tapepack deploy ./site \
+tapeforge deploy ./site \
   --site 275.2.265 \
   --out ./.tapepack \
   --agent \
@@ -179,7 +179,7 @@ tapepack deploy ./site \
 先检查权限和计划：
 
 ```bash
-tapepack publish ./.tapepack --site 275.2.265 --agent --dry-run
+tapeforge publish ./.tapepack --site 275.2.265 --agent --dry-run
 ```
 
 会显示：

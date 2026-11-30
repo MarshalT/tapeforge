@@ -5,8 +5,8 @@
 技能包不带 `node_modules`，第一次运行会先自检并安装核心依赖：
 
 ```bash
-./scripts/tapepack doctor
-./scripts/tapepack setup
+./scripts/tapeforge doctor
+./scripts/tapeforge setup
 ```
 
 检查：
@@ -19,7 +19,7 @@
 `solc` 是可选依赖，只有合约编译需要：
 
 ```bash
-./scripts/tapepack setup --with-contract
+./scripts/tapeforge setup --with-contract
 ```
 
 `onchainos` 是外部钱包程序，不会自动安装；只用 `--agent` 时需要，否则用 `--key` 即可。
@@ -52,7 +52,7 @@ TapeKit 网关首次装配卷需要时间，等 30–60 秒再刷新。不要连
 `open` 只开通容器，链上名字还需要激活。持有人执行：
 
 ```bash
-tapepack bind --site <site> --months 1 --agent --yes
+tapeforge bind --site <site> --months 1 --agent --yes
 ```
 
 X Layer 当前 `monthlyFee` 为 0，也要调用一次 `bind`；调用后 `isLive`/`isContainerLive` 才为 true。
@@ -69,7 +69,7 @@ X Layer 当前 `monthlyFee` 为 0，也要调用一次 `bind`；调用后 `isLiv
 说明 circuit NFT 存在，但容器未 `open`。用：
 
 ```bash
-tapepack board --agent --cpu <cpu地址> --token <tokenId> --state ./board-state.json --yes
+tapeforge board --agent --cpu <cpu地址> --token <tokenId> --state ./board-state.json --yes
 ```
 
 ## 状态文件丢了
@@ -81,7 +81,7 @@ tapepack board --agent --cpu <cpu地址> --token <tokenId> --state ./board-state
 换节点：
 
 ```bash
-tapepack plan ./site-tpk --site <site> --rpc https://xlayerrpc.okx.com
+tapeforge plan ./site-tpk --site <site> --rpc https://xlayerrpc.okx.com
 ```
 
 ## Windows 打包失败 / 参数过长

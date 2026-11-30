@@ -1,9 +1,11 @@
 ---
 name: tapeforge
-description: "在 X Layer 上从零建站并发布静态网站：已有容器直接发布；没有电路板时一键 mint 晶体管、tapeout 流片、open ERC-6551 容器，再用 TapePack CLI 压缩并发布。也覆盖项目 Solidity 合约的编译与部署（普通钱包 CREATE、Agent 钱包 CREATE2）。适用于静态站上链、TapeOut/TapeKit 建站、带合约的网站从零开发到部署、Agent 钱包或私钥发布、电路 NFT 所有权与容器权限排查。"
+description: "在 X Layer 上从零建站并发布静态网站：已有容器直接发布；没有电路板时一键 mint 晶体管、tapeout 流片、open ERC-6551 容器，再用内置 TapePack 压缩内核打包并发布。也覆盖项目 Solidity 合约的编译与部署（普通钱包 CREATE、Agent 钱包 CREATE2）。适用于静态站上链、TapeOut/TapeKit 建站、带合约的网站从零开发到部署、Agent 钱包或私钥发布、电路 NFT 所有权与容器权限排查。"
 ---
 
 # TapeForge
+
+> 命名约定：**TapeForge** 是本项目的 CLI 与建站/发布工具；**TapePack** 是它使用的压缩档案格式与内核（`@tapepack/core`），已内置，不需要单独安装。文档里的命令一律是 `tapeforge`。
 
 把静态网站发布到 X Layer 的 TapeOut/TapeKit 容器，并把项目自己的 Solidity 合约编译、部署到 X Layer。覆盖三条路径：
 
@@ -15,14 +17,14 @@ description: "在 X Layer 上从零建站并发布静态网站：已有容器直
 
 ## 先决条件
 
-- Node.js >= 20；技能包只带 CLI 代码，不携带 `node_modules`。首次运行 `scripts/tapepack` 会自检并自动安装核心依赖 `ethers`；NPM 不可用或 Node 版本不够时只提示，不会静默改系统环境。
+- Node.js >= 20；技能包只带 CLI 代码，不携带 `node_modules`。首次运行 `scripts/tapeforge` 会自检并自动安装核心依赖 `ethers`；NPM 不可用或 Node 版本不够时只提示，不会静默改系统环境。
 - 链：X Layer（chainId `196`，币种 OKB）。
 - 签名二选一：
   - `--agent`：本机 OnchainOS Agent 钱包（Gas Station 代付，需 `onchainos wallet status --chain xlayer` 已登录）。
   - `--key env:变量名` 或 `--key file:/绝对路径`：本地私钥；不要把私钥写进对话或仓库。
 - 建板需要 OKB 支付 mint / tapeout / open 费用；先用 `board --dry-run` 看报价。
 - 带合约项目需要 Solidity 编译环境：
-  - 运行 `scripts/tapepack setup --with-contract` 安装可选 `solc@0.8.39`；
+  - 运行 `scripts/tapeforge setup --with-contract` 安装可选 `solc@0.8.39`；
   - 或项目使用 Hardhat（`npx hardhat compile`）；
   - 或项目使用 Foundry（`forge build`，需先装 `forge`）。
 
@@ -31,9 +33,9 @@ description: "在 X Layer 上从零建站并发布静态网站：已有容器直
 ```
 收到建站请求
 ├─ 1. 先建站，不碰钱包
-│    └─ 写/改站点 → 本地预览 → tapepack pack ./site --out ./site-tpk
+│    └─ 写/改站点 → 本地预览 → tapeforge pack ./site --out ./site-tpk
 ├─ 2. 发布前预检（任何 publish / deploy 之前必须执行）
-│    ├─ tapepack circuits --chain xlayer --agent --json
+│    ├─ tapeforge circuits --chain xlayer --agent --json
 │    ├─ 钱包未登录 / 地址读不到
 │    │    └─ 停，提示 onchainos wallet login 或改用 --key；不要继续发布
 │    ├─ 钱包里没有电路板（total=0）
@@ -41,12 +43,12 @@ description: "在 X Layer 上从零建站并发布静态网站：已有容器直
 │    ├─ 有电路板，但目标站点不是当前钱包的
 │    │    └─ 停，提示转移/购买，或改用当前钱包持有的站点
 │    ├─ 目标站点未 open / 未 bind
-│    │    ├─ 未 open → tapepack board --token <id> --cpu <cpu地址>
-│    │    └─ 未 bind → tapepack bind --site <站点> --months 1
+│    │    ├─ 未 open → tapeforge board --token <id> --cpu <cpu地址>
+│    │    └─ 未 bind → tapeforge bind --site <站点> --months 1
 │    └─ 通过 → 进入发布
 └─ 3. 发布
-     └─ tapepack publish ./site-tpk --site <站点> --agent --yes
-        或 tapepack deploy ./site --site <站点> --agent --yes
+     └─ tapeforge publish ./site-tpk --site <站点> --agent --yes
+        或 tapeforge deploy ./site --site <站点> --agent --yes
 
 项目是否带 Solidity 合约？
 ├─ 不带 → 按上面的建站/发布流程
@@ -63,26 +65,26 @@ description: "在 X Layer 上从零建站并发布静态网站：已有容器直
 
 ```bash
 # 在技能目录内（macOS/Linux）
-./scripts/tapepack --help
+./scripts/tapeforge --help
 
 # Windows
-.\\scripts\\tapepack.ps1 --help
+.\\scripts\\tapeforge.ps1 --help
 ```
 
 首次运行会先跑 `bootstrap.mjs --ensure`：检查 Node/npm，缺 `ethers` 时自动 `npm install`，只装核心依赖，不装 `solc`。也可以显式自检：
 
 ```bash
-./scripts/tapepack doctor
-./scripts/tapepack doctor --json
-./scripts/tapepack setup                 # 缺 ethers 时安装
-./scripts/tapepack setup --with-contract # 同时安装 solc（合约编译用）
+./scripts/tapeforge doctor
+./scripts/tapeforge doctor --json
+./scripts/tapeforge setup                 # 缺 ethers 时安装
+./scripts/tapeforge setup --with-contract # 同时安装 solc（合约编译用）
 ```
 
 `doctor` 会检查 Node、npm、ethers、可选 solc、OnchainOS、RPC、CLI 目录和配置目录是否可写。Node 版本不够或没装 OnchainOS 时只给出安装提示，不会静默安装系统级程序。
 
 默认使用技能根目录的 CLI（`cli.mjs`、`bootstrap.mjs`、`lib/`、`vendor/`），不需要设置外部路径。只有临时想改用另一份 CLI 时，才设置 `TAPEPACK_CLI=/path/to/another-cli`。
 
-Windows 用 `scripts/tapepack.ps1` 或 `scripts/tapepack.cmd`；分片默认 8KB，避免命令行参数过长。
+Windows 用 `scripts/tapeforge.ps1` 或 `scripts/tapeforge.cmd`；分片默认 8KB，避免命令行参数过长。
 
 ### 单文件二进制（可选分发）
 
@@ -103,13 +105,13 @@ node build-binary.mjs --target node22-macos-arm64 --out ./dist/tapeforge
 
 ```bash
 # 扫描 Agent 钱包在 X Layer 上持有的全部电路 NFT
-tapepack circuits --chain xlayer --agent
+tapeforge circuits --chain xlayer --agent
 
 # 也可以显式指定地址，或输出 JSON
-tapepack circuits --chain xlayer --address 0x... --json
+tapeforge circuits --chain xlayer --address 0x... --json
 
 # 强制忽略 CPU 列表缓存，重新扫全部 CPU
-tapepack circuits --chain xlayer --agent --no-cache
+tapeforge circuits --chain xlayer --agent --no-cache
 ```
 
 它会遍历 factory 当前的全部 CPU，用 `balanceOf` 汇总总数；对有持仓的 CPU，再用 `nextId` + `ownerOf` 列出 tokenId、站点名、CPU 地址、容器地址、是否开通、链上文件数和域名公开状态。电路 NFT 分散在各 CPU，不存在一次 `balanceOf` 就能查全的全局索引；`circuits` 做的是全 CPU 汇总。CPU 列表默认缓存在 `~/.tapepack/cpu-cache.json`：每次先读一次 `cpuCount`，数量没变直接复用，变大只追加新增 CPU，变小或缓存损坏才全量重建；`--no-cache` 强制全量刷新。电路所有权始终实时读取，不缓存。当前只支持 X Layer。
@@ -120,12 +122,12 @@ tapepack circuits --chain xlayer --agent --no-cache
 收到“帮我建站 / 发布站点”的请求时，顺序固定：
 
 1. **先建站，不先查钱包**：写/改本地站点，先让用户能本地打开；只有准备上链发布时才检查钱包。
-2. **发布前检查钱包登录和电路板**：执行 `tapepack circuits --chain xlayer --agent --json`。这一步会同时读取 Agent 钱包地址并验证登录；如果失败，停止发布，提示先 `onchainos wallet login`，或改用 `--key`。
+2. **发布前检查钱包登录和电路板**：执行 `tapeforge circuits --chain xlayer --agent --json`。这一步会同时读取 Agent 钱包地址并验证登录；如果失败，停止发布，提示先 `onchainos wallet login`，或改用 `--key`。
 3. **按结果分支处理**：
-   - `total = 0`：停止，不要自动 `board` 或 mint。向用户说明两条路：购买/受让已有电路板与容器，或新建电路板；如果用户选择新建，先跑 `tapepack board --agent --dry-run` 给出费用和地址，等用户明确确认后再加 `--yes`。
+   - `total = 0`：停止，不要自动 `board` 或 mint。向用户说明两条路：购买/受让已有电路板与容器，或新建电路板；如果用户选择新建，先跑 `tapeforge board --agent --dry-run` 给出费用和地址，等用户明确确认后再加 `--yes`。
    - 有电路板，但目标 `--site` 不在列表里，或 `plan` 显示 `owner` 不是当前钱包：停止，提示先转移/购买该电路板，或改用当前钱包持有的站点；不要强行发布。
-   - 目标电路板存在但容器未 open：执行 `tapepack board --token <id> --cpu <cpu地址>` 补 open。
-   - 容器已 open 但域名未公开：执行 `tapepack bind --site <站点> --months 1 --agent --yes`。
+   - 目标电路板存在但容器未 open：执行 `tapeforge board --token <id> --cpu <cpu地址>` 补 open。
+   - 容器已 open 但域名未公开：执行 `tapeforge bind --site <站点> --months 1 --agent --yes`。
 4. **只有预检通过才发布**：再执行 `publish` 或 `deploy`。用户只要求做页面、不要求上链时，不触发钱包检查，直接交付本地站点。
 
 `total=0` 时可以直接这样问用户：
@@ -135,7 +137,7 @@ tapepack circuits --chain xlayer --agent --no-cache
 如果用户已经明确指定站点，建议在预检时同时跑：
 
 ```bash
-tapepack plan ./site-tpk --site <站点>
+tapeforge plan ./site-tpk --site <站点>
 ```
 
 用它核对 `owner / opened / canEdit / pathCount`；`plan` 不通过就不要进入 `publish`。
@@ -145,25 +147,25 @@ tapepack plan ./site-tpk --site <站点>
 1. 复制 `assets/starter-site` 到工作目录，先把 `index.html` 改成目标内容。
 2. 优先单页 + 内联 CSS；必须引用的图片/JS 用相对路径，不要用 `/` 开头的绝对路径或外链 CDN。
 3. 入口固定为 `index.html`；避免运行时请求、登录态、后端接口，TapePack 是纯静态链上文件。
-4. 本地先用浏览器打开确认；需要发布时先走上面的发布前预检，再执行 `tapepack pack` / `deploy`。
+4. 本地先用浏览器打开确认；需要发布时先走上面的发布前预检，再执行 `tapeforge pack` / `deploy`。
 
 ## 路径 A：已有容器
 
-先建站并打包；发布前按上面的预检流程跑 `tapepack circuits --chain xlayer --agent --json`，确认钱包已登录且持有目标电路板，再执行：
+先建站并打包；发布前按上面的预检流程跑 `tapeforge circuits --chain xlayer --agent --json`，确认钱包已登录且持有目标电路板，再执行：
 
 ```bash
 # 1) 只读检查：持有人、是否 open、能否编辑、已有文件、计划笔数
-tapepack plan ./site-tpk --site 275.2.265
+tapeforge plan ./site-tpk --site 275.2.265
 
 # 2) 发布已有 pack 产物
-tapepack publish ./site-tpk --site 275.2.265 --agent --yes
+tapeforge publish ./site-tpk --site 275.2.265 --agent --yes
 
 # 3) 或一条命令：打包 + 发布
-tapepack deploy ./site --site 275.2.265 --agent --yes
+tapeforge deploy ./site --site 275.2.265 --agent --yes
 ```
 
 - `plan` 不需要私钥；会输出 `opened`、`canEdit`、`pathCount`、fallback 和计划。
-- 如果 `plan` 显示“未开通”，先 `tapepack bind --site <site> --months 1 --agent --yes` 激活名字。
+- 如果 `plan` 显示“未开通”，先 `tapeforge bind --site <site> --months 1 --agent --yes` 激活名字。
 - 当前钱包不是持有人且没有 `setOperator` 授权时，`publish` 会报没有编辑权限；需要持有人先 `setOperator`，或把 NFT 转给当前钱包。
 - 已有容器但 `live: false` 时仍可写文件；域名公开需要 binding 生效。
 
@@ -179,16 +181,16 @@ tapepack deploy ./site --site 275.2.265 --agent --yes
 ```bash
 # 0) 用户已确认新建并接受报价
 # 1) 先看报价和步骤，不发交易
-tapepack board --agent --dry-run --state ./board-state.json
+tapeforge board --agent --dry-run --state ./board-state.json
 
 # 2) 真实一键建板：mint 1 个晶体管 → tapeout 极简网表 → open 容器
-tapepack board --agent --state ./board-state.json --yes
+tapeforge board --agent --state ./board-state.json --yes
 
 # 3) 激活链上名字：新容器 open 后还必须 bind，否则网关只显示“未开通”
-tapepack bind --site 27.2.2 --months 1 --agent --yes
+tapeforge bind --site 27.2.2 --months 1 --agent --yes
 
 # 4) 用输出里的 site 发布
-tapepack deploy ./site --site 27.2.2 --agent --yes
+tapeforge deploy ./site --site 27.2.2 --agent --yes
 ```
 
 `board` 默认自动扫描所有**晶体管还有剩余供应**的已有处理器，按 `mintPrice + protocolFee` 选 **OKB 总价最低**的；也可以通过 `--processor 12` 指定序号，或 `--cpu 0x...` 指定处理器地址（CLI 会反查序号）。BEM 计价的处理器不参与自动比价。当前 CLI **不创建新 CPU**；如果所有处理器供应都耗尽，先用 tapecode 创建 CPU，再用 `--cpu` 接管建板。
@@ -222,7 +224,7 @@ constructor(address initialOwner, string memory initialLabel)
 ### 2. 编译
 
 ```bash
-tapepack contract compile ./my-project --contract StarterCounter
+tapeforge contract compile ./my-project --contract StarterCounter
 ```
 
 默认 `--framework auto`：
@@ -247,7 +249,7 @@ tapepack contract compile ./my-project --contract StarterCounter
 普通私钥钱包，标准 CREATE：
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/StarterCounter.json \
   --key env:TAPEPACK_PRIVATE_KEY \
   --constructor-args '["0x<owner地址>","hello"]' \
@@ -257,7 +259,7 @@ tapepack contract deploy \
 Agent 钱包，默认 CREATE2：
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/StarterCounter.json \
   --agent \
   --salt my-site-v1 \
@@ -268,7 +270,7 @@ tapepack contract deploy \
 先演练：
 
 ```bash
-tapepack contract deploy \
+tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/StarterCounter.json \
   --agent --salt my-site-v1 \
   --constructor-args '["0x<Agent钱包地址>","hello"]' \
@@ -282,7 +284,7 @@ tapepack contract deploy \
 把部署输出的 `contractAddress` 和 chainId `196` 写进前端配置，然后：
 
 ```bash
-tapepack deploy ./my-project/site --site 27.2.2 --agent --yes
+tapeforge deploy ./my-project/site --site 27.2.2 --agent --yes
 ```
 
 详细规则见 `references/contracts.md`，包括：
@@ -297,7 +299,7 @@ tapepack deploy ./my-project/site --site 27.2.2 --agent --yes
 
 ```bash
 # 只读核对链上文件数与入口
-tapepack plan ./site-tpk --site <site>
+tapeforge plan ./site-tpk --site <site>
 
 # 浏览器打开（TapeKit 首次加载可能要几十秒）
 open "https://<token>-2-<cpu>.tapekit.org/"
@@ -327,7 +329,7 @@ open "https://<token>-2-<cpu>.tapekit.org/"
 
 ## 关键规则
 
-- **发布预检**：建站请求先做本地站点；任何 `publish` / `deploy` 前必须跑 `tapepack circuits --chain xlayer --agent --json`，确认钱包已登录且持有目标电路板。`total=0` 时停止，不自动 `board` / mint，先问用户购买/受让还是新建。
+- **发布预检**：建站请求先做本地站点；任何 `publish` / `deploy` 前必须跑 `tapeforge circuits --chain xlayer --agent --json`，确认钱包已登录且持有目标电路板。`total=0` 时停止，不自动 `board` / mint，先问用户购买/受让还是新建。
 - **所有权**：`cpu.ownerOf(tokenId)` 是控制钱包；容器地址是 `opener.accountOf(cpu, tokenId)`。转卖/转出 NFT，网站、容器、剩余开通时间一起走；原持有人默认失去编辑权。详见 `references/ownership.md`。
 - **激活**：`open` 只开通容器，不等于域名可用。新站还要持有人调用 `DomainBinding.bind("名字.tape", 容器, 月数)`；X Layer 当前 `monthlyFee` 为 0 也必须调用一次，否则网关显示“This on-chain name is not activated”。
 - **编辑权**：`SiteRegistry` 是 `onlyEditor`；持有人或持有人通过 `setOperator` 临时授权的人可写。挂单期间不能编辑，需先下架。
@@ -339,7 +341,7 @@ open "https://<token>-2-<cpu>.tapekit.org/"
 
 ## 资源
 
-- `scripts/tapepack`：调用仓库根目录 CLI 的包装脚本（macOS/Linux；Windows 用 `scripts/tapepack.ps1` / `.cmd`），首次运行自动补核心依赖。
+- `scripts/tapeforge`：调用仓库根目录 CLI 的包装脚本（macOS/Linux；Windows 用 `scripts/tapeforge.ps1` / `.cmd`），首次运行自动补核心依赖。
 - 仓库根目录：CLI 代码（`cli.mjs`、`bootstrap.mjs`、`lib/`、`vendor/`）和 package 清单；不携带 `node_modules`。
 - `bootstrap.mjs`：环境自检/首次安装入口，支持 `--fix`、`--with-contract`、`--json`、`--no-rpc`。
 - `build-binary.mjs`：用 esbuild + `@yao-pkg/pkg` 生成单文件 CLI，模板作为 pkg asset 嵌入。

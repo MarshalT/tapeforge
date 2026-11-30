@@ -72,7 +72,7 @@
 ## 检查命令
 
 ```bash
-tapepack plan ./site-tpk --site 275.2.265
+tapeforge plan ./site-tpk --site 275.2.265
 ```
 
 看 `owner`、`opened`、`canEdit`、`pathCount`、`fallback`。`canEdit: false` 时不要发交易，先确认持有人或 operator 授权。
