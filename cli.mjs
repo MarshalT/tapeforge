@@ -7,6 +7,8 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { Contract, formatEther, Interface, JsonRpcProvider, Wallet } from 'ethers';
 import { packSite, loadPack } from './lib/pack.mjs';
+import { readSite } from './lib/upstream/pack.mjs';
+import { compareChains } from './lib/upstream/estimate.mjs';
 import { createBoard } from './lib/board.mjs';
 import { normalizeChain, scanOwnedCircuits } from './lib/circuits.mjs';
 import { compileContract, deployContract, DEFAULT_CREATE2_FACTORY } from './lib/contract.mjs';
@@ -67,6 +69,10 @@ function usage() {
 
 查看计划（不发送交易）：
   ${PROG} plan <产物目录> --site 1.2.344 [--rpc <url>] [--cleanup]
+
+估算链上费用（只读，三链对比）：
+  ${PROG} estimate <站点目录|产物目录> [--json]
+  说明：逐链给出写入字节、笔数、Gas 与 L1 数据费折算的原生币与美元；不含服务费。
 
 扫描当前钱包持有的电路（只读）：
   ${PROG} circuits [--chain xlayer] [--agent | --address 0x...] [--no-cache] [--json]
@@ -281,6 +287,26 @@ async function cmdPack(opts, positional) {
   } else {
     log(`产物目录：${outDir}`);
   }
+}
+
+async function cmdEstimate(opts, positional) {
+  const target = positional[0];
+  if (!target) throw new Error('estimate 需要站点目录或产物目录');
+  const resolved = path.resolve(target);
+  const files = fs.existsSync(path.join(resolved, 'tapepack-pack.json'))
+    ? loadPack(resolved).outputs.map((o) => ({ path: o.path, bytes: o.bytes }))
+    : readSite(resolved);
+  const rows = await compareChains(files, {});
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, dir: resolved, files: files.length, rows }, null, 2));
+    return;
+  }
+  log(`对比目录  ${resolved}（${files.length} 个文件）`);
+  for (const r of rows) {
+    if (r.error) { log(`${String(r.chain).padEnd(8)} 取价失败：${r.error}`); continue; }
+    log(`${String(r.chain).padEnd(8)} ${String(r.bytes).padStart(8)} B  ${String(r.calls).padStart(3)} 笔  ${r.totalNative} ${r.currency}  ≈ $${r.totalUsd}  (${r.gasPriceGwei} gwei)`);
+  }
+  log('说明：仅估算链上写入费用（Gas + L1 数据费），不含任何服务费；本 CLI 不收服务费。');
 }
 
 async function buildRemotePlan(opts, pack, siteName, key, agentAddress = '') {
@@ -692,6 +718,7 @@ async function main() {
   if (cmd === 'pack') return cmdPack(opts, positional);
   if (cmd === 'board' || cmd === 'circuit') return cmdBoard(opts, positional);
   if (cmd === 'plan') return cmdPlan(opts, positional);
+  if (cmd === 'estimate' || cmd === 'cost') return cmdEstimate(opts, positional);
   if (cmd === 'circuits' || cmd === 'owned' || cmd === 'boards') return cmdCircuits(opts);
   if (cmd === 'bind' || cmd === 'activate') return cmdBind(opts);
   if (cmd === 'publish' || cmd === 'push') return cmdPublish(opts, positional);

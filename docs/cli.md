@@ -371,11 +371,12 @@ node cli.mjs deploy ./site --site 1.2.344 --out ./.tapepack --key env:TAPEPACK_P
 ```text
 cli.mjs           # 命令入口：pack / plan / publish / deploy / contract
 build-binary.mjs  # 单文件二进制构建脚本
-lib/pack.mjs      # 目录读取、引用裁剪、core 装配、manifest
-lib/board.mjs     # 建板：mint / tapeout / open / 最低价选处理器
-lib/chain.mjs     # X Layer 读取、计划生成、私钥发送、Agent 发送、进度
-lib/contract.mjs  # Solidity 编译、CREATE / CREATE2 部署、owner 检查
-package.json      # bin: tapeforge；依赖 ethers + solc
+`lib/pack.mjs`      # 目录读取、产物清单（tapepack-pack.json）
+`lib/upstream/`     # 同步自 @tapepack/core@0.2.4 的完整打包管线（已移除收费层）
+`lib/board.mjs`     # 建板：mint / tapeout / open / 最低价选处理器
+`lib/chain.mjs`     # X Layer 读取、计划生成、私钥发送、Agent 发送、进度
+`lib/contract.mjs`  # Solidity 编译、CREATE / CREATE2 部署、owner 检查
+package.json        # bin: tapeforge；依赖 ethers + esbuild + sharp
 ```
 
-压缩内核位于 `vendor/tapepack/`，CLI 只引用 `vendor/*.mjs` 和 `assets/loader-template.html`；只包含核心模块。
+打包管线在 `lib/upstream/`（上游 `pack.mjs` 及全部依赖模块）；链上读内核在 `vendor/tapekit/`。上游收费层被替换为 `lib/upstream/fee-off.mjs`（恒返回 0 服务费）。

@@ -66,7 +66,7 @@ function addPkgConfig(target) {
   const manifestPath = path.join(BUILD_DIR, 'package.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   manifest.pkg = {
-    assets: ['vendor/tapepack/assets/loader-template.html'],
+    assets: ['lib/upstream/loader-template.html', 'lib/upstream/auth-page.html'],
     targets: [target],
   };
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);

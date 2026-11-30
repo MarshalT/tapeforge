@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TapePack · 钱包授权</title>
+<!-- 命令行 / MCP 部署的钱包授权页（wallet-bridge.mjs 在 127.0.0.1 提供）。浏览器只做授权：
+     01 连接持有人钱包 → 02 确认充值临时钱包（含服务费）→ 03 确认授权临时钱包写入 → 04 完成；
+     报价、交易计划、上传进度和结果在命令行 / agent 对话里展示。样式与网页版「交付 · 直接上链」一致。 -->
+<style>
+/*__FONTS__*/
+:root{--bg:#EFEEEA;--ink:#111111;--acc:#F04D12;--dim:#6B6A66;--dim2:#5F5E5A;--line:rgba(17,17,17,.12);--soft:#F7F6F3;--soft2:#E6E5E0;
+  --mono:'IBM Plex Mono','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC','Source Han Sans SC',ui-monospace,monospace;
+  --disp:'Archivo','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC','Source Han Sans SC',sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font-family:var(--disp);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+a{color:var(--ink)}a:hover{color:var(--acc)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 clamp(16px,3vw,32px) 64px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pop{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.spin-run{animation:spin .7s linear infinite;transform-box:fill-box;transform-origin:center}
+.line{transition:background .15s,color .15s}.line:hover:not(:disabled){background:var(--ink) !important;color:var(--bg) !important}
+
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;border-bottom:1px solid var(--ink)}
+.logo{font-weight:900;font-size:22px;letter-spacing:-.01em}.logo b{color:var(--acc);font-weight:900}
+.tag{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--dim2);overflow-wrap:anywhere;text-align:right}
+.stripes{display:grid;gap:3px;margin-top:3px}.stripes i{display:block;height:4px;background:var(--acc)}
+.stripes i:nth-child(2){height:3px;opacity:.65}.stripes i:nth-child(3){height:2px;opacity:.35}
+
+.panel{margin-top:28px;border:1.5px solid var(--ink);background:var(--bg);animation:pop .5s cubic-bezier(.2,.8,.2,1) both}
+.ph{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding:16px clamp(16px,3vw,28px);border-bottom:1px solid var(--ink)}
+.ph h1{margin:0;font-size:clamp(22px,2.6vw,30px);font-weight:900}
+.ph .sideb{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--dim2)}
+.steps{list-style:none;margin:0;padding:14px clamp(16px,3vw,28px);display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line)}
+.steps li{min-height:40px;padding:0 14px;display:flex;align-items:center;gap:6px;border-radius:2px;font-family:var(--mono);font-size:12px;letter-spacing:.06em;border:1px solid rgba(17,17,17,.25);color:var(--dim)}
+.steps li.cur{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.steps li.done{border-color:var(--ink);color:var(--ink)}
+.steps li .ok{color:var(--acc)}
+.dp{display:grid;grid-template-columns:minmax(0,1fr) 340px}
+.main{padding:clamp(20px,3vw,36px) clamp(16px,3vw,40px);display:flex;flex-direction:column;gap:18px;min-width:0}
+.side{border-left:1px solid var(--line);padding:clamp(20px,3vw,36px) clamp(16px,2.4vw,28px);display:flex;flex-direction:column;gap:16px;background:var(--soft)}
+@media (max-width:860px){.dp{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--dim2);overflow-wrap:anywhere}
+h2{margin:0;font-size:clamp(24px,2.6vw,30px);font-weight:900}
+.big{margin:0;font-size:clamp(36px,5vw,56px);font-weight:900;line-height:1.05}
+.p{margin:0;font-size:14px;line-height:1.7;color:var(--dim2)}
+.small{margin:0;font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.7}
+.alert{padding:14px 16px;border:1.5px solid var(--ink);background:var(--soft2)}
+.alert b{font-size:14px;overflow-wrap:anywhere}.alert p{margin:6px 0 0;font-size:13px;line-height:1.6;color:var(--dim2)}
+.back{padding:14px 16px;border:1.5px solid var(--ink);background:var(--soft);font-size:14px;line-height:1.7}
+.back b{display:block;font-size:15px}
+
+.list{border-top:1px solid var(--ink)}
+.wl{width:100%;display:flex;align-items:center;gap:14px;min-height:64px;padding:0 6px;border:0;border-bottom:1px solid var(--line);background:transparent;text-align:left}
+.wl img,.ini{width:32px;height:32px;border-radius:6px;flex:none}
+.ini{border:1px solid rgba(17,17,17,.3);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px}
+.wl:hover .ini{border-color:currentColor}
+.wl .nm{flex:1;font-size:16px;font-weight:700}.wl .go{font-family:var(--mono);font-size:12px}
+.empty{padding:18px 6px;border-bottom:1px solid var(--line);font-size:14px;color:var(--dim2)}
+
+.rrow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;padding:16px 4px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:13px}
+.rrow .t{font-family:var(--disp);font-size:16px;font-weight:700}
+.rrow .sub{display:block;font-size:11px;color:var(--dim)}
+.rrow a{font-size:12px}
+.rrow.now{background:linear-gradient(90deg,rgba(240,77,18,.10),transparent 75%)}
+
+.sum{margin:0;padding:0;list-style:none;border-top:1px solid var(--ink)}
+.sum li{padding:11px 0;border-bottom:1px solid var(--line)}
+.sum .k{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--dim)}
+.sum .v{display:block;margin-top:2px;font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.sum .a{display:block;margin-top:2px;font-family:var(--mono);font-size:11px;letter-spacing:-.01em;overflow-wrap:anywhere}
+.sum .s{display:block;margin-top:3px;font-size:12px;line-height:1.6;color:var(--dim2)}
+.sum li.op{border-left:3px solid var(--acc);padding-left:10px;margin-left:-13px}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style></head><body>
+<div class="wrap">
+  <header class="hdr">
+    <span class="logo">TAPE<b>P</b>ACK</span>
+    <span class="tag" id="tag">命令行部署</span>
+  </header>
+  <div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <section class="panel" aria-label="钱包授权">
+    <div class="ph"><h1>钱包授权</h1><span class="sideb">主钱包只确认 2 笔 · 不接触私钥</span></div>
+    <ol class="steps" id="steps" aria-label="授权步骤"></ol>
+    <div class="dp">
+      <div class="main" id="main" aria-live="polite"></div>
+      <aside class="side" id="side" aria-label="授权内容"></aside>
+    </div>
+  </section>
+</div>
+
+<script>
+var T = new URLSearchParams(location.search).get('t');
+// 本页标识：命令行只认第一个连上钱包的标签页（同一页面开两个会让钱包签两次）
+var SID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+function api(p, body, q) {
+  if (body) body.sid = SID;
+  return fetch(p + '?t=' + T + '&sid=' + SID + (q || ''), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then(function (r) { return r.json(); });
+}
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+// 与网页版相同的格式（web/src/deploy.js）
+function short(a) { return a ? String(a).slice(0, 6) + '…' + String(a).slice(-4) : ''; }
+function fmtNative(wei) { var v = Number(wei) / 1e18; if (!v) return '0'; return v < 0.001 ? String(Number(v.toPrecision(2))) : String(Number(v.toFixed(5))); }
+function fmtUsd(v) { if (v == null || !isFinite(v)) return '—'; if (v === 0) return '$0'; return v < 0.01 ? '$' + Number(v.toPrecision(2)) : '$' + v.toFixed(2); }
+
+var STEPS = ['连接钱包', '充值', '授权', '完成'];
+var INFO = null, S = null, EVENTS = [], WALLETS = [], scanned = false;
+var picked = null, provider = null, account = null, connecting = false, connectErr = '', busy = 0, sentIds = {};
+
+// —— 钱包发现：EIP-6963（带图标）+ 旧式注入 ——
+function addWallet(name, prov, icon) {
+  if (!prov || WALLETS.some(function (x) { return x.provider === prov; })) return;
+  WALLETS.push({ name: name, provider: prov, icon: /^data:image\//.test(icon || '') ? icon : '' });
+  render();
+}
+window.addEventListener('eip6963:announceProvider', function (e) { addWallet(e.detail.info.name, e.detail.provider, e.detail.info.icon); });
+window.dispatchEvent(new Event('eip6963:requestProvider'));
+function legacy() {
+  if (window.okxwallet) addWallet('OKX Wallet', window.okxwallet);
+  if (window.ethereum) addWallet(window.ethereum.isOkxWallet ? 'OKX Wallet' : window.ethereum.isMetaMask ? 'MetaMask' : '浏览器钱包', window.ethereum);
+}
+setTimeout(function () { legacy(); scanned = true; render(); }, 600);
+
+function connect(i) {
+  var w = WALLETS[i];
+  if (!w || connecting) return;
+  connecting = true; connectErr = ''; picked = w; render();
+  w.provider.request({ method: 'eth_requestAccounts' }).then(function (accs) {
+    return w.provider.request({ method: 'eth_chainId' }).then(function (chainId) {
+      return api('/api/connect', { account: accs[0], chainId: chainId }).then(function (r) {
+        if (!r.ok) { connectErr = r.tab === 'other' ? '' : r.reason; picked = null; return; }
+        provider = w.provider; account = accs[0];
+        if (provider.on) provider.on('chainChanged', function (c) { api('/api/chain', { chainId: c }); });
+      });
+    });
+  }).catch(function (e) { connectErr = '连接失败：' + ((e && e.message) || e); picked = null; })
+    .then(function () { connecting = false; render(); });
+}
+function forward(p) {
+  if (busy === p.id || !provider) return;
+  busy = p.id;
+  provider.request({ method: p.method, params: p.params })
+    .then(function (result) { if (p.method === 'eth_sendTransaction') sentIds[p.id] = 1; return api('/api/result', { id: p.id, result: result }); },
+      function (e) { return api('/api/result', { id: p.id, error: { code: e && e.code, message: (e && e.message) || String(e) } }); })
+    .then(function () { render(); });
+}
+
+// —— 两笔确认的状态：从上传事件（与网页版同名）点亮 ——
+function txState() {
+  var cur = INFO.currency;
+  var fund = { status: 'wait', hash: '', amount: '' }, auth = { status: 'wait', hash: '' }, topups = [];
+  EVENTS.forEach(function (e) {
+    if (e.t === 'operator:fund' && e.topUp) topups.push({ status: 'sign', hash: '', amount: fmtNative(e.amount) + ' ' + cur });
+    else if (e.t === 'operator:fund') { fund.status = 'sign'; fund.amount = fmtNative(e.amount) + ' ' + cur; }
+    else if (e.t === 'operator:funded') { var t = topups.find(function (x) { return x.status === 'sign'; }); if (t) { t.status = 'done'; t.hash = e.hash; } else { fund.status = 'done'; fund.hash = e.hash; } }
+    else if (e.t === 'operator:authorise') auth.status = 'sign';
+    else if (e.t === 'operator:authorised') { auth.status = 'done'; auth.hash = e.hash; }
+    else if (e.t === 'tx' || e.t === 'file') { if (fund.status === 'wait') fund.status = 'skip'; if (auth.status === 'wait') auth.status = 'skip'; }
+  });
+  // 钱包里已确认、链上还没确认：等上链
+  var pend = S.pending && S.pending.method === 'eth_sendTransaction';
+  [fund, auth].concat(topups).forEach(function (r) { if (r.status === 'sign' && !pend) r.status = 'chain'; });
+  if (S.error) [fund, auth].concat(topups).forEach(function (r) { if (r.status === 'sign' || r.status === 'chain') r.status = 'fail'; });
+  return { fund: fund, auth: auth, topups: topups, authorised: auth.status === 'done' || auth.status === 'skip' };
+}
+
+function stepOf(tx) {
+  if (!account) return 0;
+  if (tx.authorised) return 3;
+  if (tx.fund.status === 'done' || tx.fund.status === 'skip') return 2;
+  return 1;
+}
+function stepsHtml(step) {
+  return STEPS.map(function (label, i) {
+    var done = i < step, cur = i === step;
+    return '<li class="' + (cur ? 'cur' : done ? 'done' : '') + '"' + (cur ? ' aria-current="step"' : '') + '>0' + (i + 1) + ' ' + label + (done && !cur ? ' <span class="ok">✓</span>' : '') + '</li>';
+  }).join('');
+}
+
+function rowHtml(n, title, desc, r) {
+  var ex = INFO.explorer;
+  var spin = r.status === 'sign' || r.status === 'chain';
+  var mark = spin ? '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g class="spin-run"><circle cx="8" cy="8" r="6" fill="none" stroke="#DEDDD7" stroke-width="2"></circle><path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke="#111111" stroke-width="2"></path></g></svg>'
+    : '<span>' + (r.status === 'done' ? '✓' : r.status === 'skip' ? '–' : r.status === 'fail' ? '✕' : '○') + '</span>';
+  var sub = r.status === 'sign' ? '请在钱包中确认…' : r.status === 'chain' ? '已在钱包确认，等待上链…' : r.status === 'done' ? '已确认' : r.status === 'skip' ? n === 1 ? '不需要（临时钱包余额足够）' : '不需要（授权仍有效）'
+    : r.status === 'fail' ? (S.error && S.error.rejected ? '钱包拒绝了签名' : '失败') : desc;
+  var retry = r.status === 'sign' ? ' · 没看到弹窗？点浏览器右上角的钱包图标，在里面确认（不要重复发起，否则会付两次）' : '';
+  var hash = r.hash ? '<a href="' + esc(ex + '/tx/' + r.hash) + '" target="_blank" rel="noopener">' + esc(short(r.hash)) + ' ↗</a>' : '<span></span>';
+  return '<div class="rrow' + (r.status === 'sign' ? ' now' : '') + '" style="color:' + (r.status === 'wait' || r.status === 'skip' ? 'var(--dim)' : 'var(--ink)') + '">' + mark
+    + '<span style="min-width:0;overflow-wrap:anywhere"><span class="t">' + esc(title) + (r.amount ? ' · ' + esc(r.amount) : '') + '</span><span class="sub">' + esc(sub) + retry + '</span></span>' + hash + '</div>';
+}
+
+function sideHtml(tx) {
+  var i = INFO, f = i.fee;
+  var amount = tx && tx.fund.amount ? tx.fund.amount : '';
+  var li = function (k, v, s, cls) { return '<li' + (cls ? ' class="' + cls + '"' : '') + '><span class="k">' + k + '</span>' + v + (s ? '<span class="s">' + s + '</span>' : '') + '</li>'; };
+  return '<div class="eyebrow">你在授权什么</div><ul class="sum">'
+    + li('站点', '<span class="v">' + esc(i.site || short(i.container)) + '</span>', esc(i.chainName) + ' · ' + i.files + ' 个文件、' + i.txs + ' 笔写入')
+    + li('持有人', '<span class="a">' + esc(i.holder || '连接的钱包须能编辑该容器') + '</span>')
+    + li('授权给 · 临时钱包', '<span class="a">' + esc(i.operator) + '</span>', '命令行在本机生成，代为逐笔写入：只能改这个容器的网站文件，' + esc(i.ttlHours) + ' 小时后自动失效；写完余额退回持有人。', 'op')
+    + li('充值', '<span class="v">' + (amount ? esc(amount) : '链上费用 + 30% 余量') + '</span>', f ? '其中服务费 ' + esc(fmtNative(f.wei) + ' ' + i.currency) + '（' + fmtUsd(f.usd) + '），写完后转给 <span class="a" style="display:inline">' + esc(f.to) + '</span>；中断不收。' : '本次不收服务费。用不完的写完后退回。')
+    + '</ul><p class="small">本页只在本机运行（127.0.0.1），不接触私钥；交易都在你的钱包里确认。报价、交易计划和上传进度在命令行 / 对话里看。</p>';
+}
+
+function mainOtherTab() {
+  return '<div class="eyebrow">已在另一个标签页打开</div><h2>请回到那个标签页</h2>'
+    + '<div class="back"><b>这个授权页已在另一个标签页里连接了钱包</b>为了避免同一笔交易被确认两次，只有那个标签页能发起签名。本页可以关闭。</div>';
+}
+
+function main0() {
+  var hasW = WALLETS.length;
+  var items = WALLETS.map(function (w, k) {
+    return '<button type="button" class="wl line" data-w="' + k + '"' + (connecting ? ' disabled' : '') + '>'
+      + (w.icon ? '<img src="' + esc(w.icon) + '" alt="" width="32" height="32">' : '<span class="ini">' + esc(w.name.slice(0, 2)) + '</span>')
+      + '<span class="nm">' + esc(w.name) + '</span><span class="go">' + (connecting && picked === w ? '连接中…' : '连接 →') + '</span></button>';
+  }).join('');
+  return '<div class="eyebrow">EIP-6963 · ' + (hasW ? '检测到 ' + hasW + ' 个浏览器钱包' : '没有检测到浏览器钱包') + '</div>'
+    + '<h2>选择一个钱包</h2>'
+    + '<p class="p">' + (INFO.holder ? '用持有 <b style="color:var(--ink)">' + esc(INFO.site) + '</b> 的钱包连接：<span style="font-family:var(--mono);font-size:12px;overflow-wrap:anywhere">' + esc(INFO.holder) + '</span>' : '用能编辑这个容器的钱包连接。') + '</p>'
+    + '<div class="list">' + (hasW ? items : '<div class="empty">' + (scanned ? '没有检测到浏览器钱包。请安装或启用钱包扩展（如 OKX Wallet、MetaMask）并解锁，然后刷新本页。' : '检测钱包中…') + '</div>') + '</div>'
+    + (connecting && picked ? '<p role="status" style="margin:0;font-size:14px;font-weight:700">请在 ' + esc(picked.name) + ' 中确认连接…</p>' : '')
+    + (connectErr ? '<div role="alert" class="alert"><b>当前钱包不是这个站点容器的持有人，换成持有人钱包再上传。</b><p>' + esc(connectErr) + '</p></div>' : '')
+    + '<p class="small">你钱包的私钥不会离开钱包，本页只请求你确认交易。连接后钱包会依次弹出两笔：给临时钱包充值（含服务费），授权它写入 ' + esc(INFO.ttlHours) + ' 小时。</p>';
+}
+
+function mainSign(tx) {
+  var i = INFO;
+  var waiting = tx.fund.status === 'wait' && tx.auth.status === 'wait' && !S.error;
+  return '<div class="eyebrow">已连接 · ' + esc(short(account)) + (picked ? ' · ' + esc(picked.name) : '') + '</div>'
+    + '<h2>在钱包里确认</h2>'
+    + '<p class="p">' + (waiting ? '命令行正在估算费用，钱包马上弹出第一笔…' : '钱包会依次弹出下面两笔。都确认后，命令行拿到授权开始上传。') + '</p>'
+    + '<div class="list">'
+    + rowHtml(1, '给临时钱包充值', '链上费用 + 余量' + (i.fee ? '，含服务费' : '') + '；转给 ' + short(i.operator), tx.fund)
+    + rowHtml(2, '授权临时钱包写入 ' + i.ttlHours + ' 小时', '把 ' + (i.site || '容器') + ' 的写入权授权给 ' + short(i.operator), tx.auth)
+    + '</div>'
+    + (S.error ? errHtml() : '');
+}
+
+function errHtml() {
+  return '<div role="alert" class="alert"><b>' + (S.error.rejected ? '钱包拒绝了签名' : '部署中止：' + esc(S.error.message)) + '</b>'
+    + '<p>' + (S.error.rejected ? '没有写入任何文件；已充值的余额自动退回你的钱包。' : '已写入的部分保留在链上，临时钱包余额已退回你的钱包。') + '重新运行部署即可（只传剩下的部分）。</p></div>';
+}
+
+function mainDone(tx) {
+  var top = tx.topups.filter(function (t) { return t.status === 'sign' || t.status === 'chain' || t.status === 'fail'; });
+  var finished = !!S.done;
+  // 本页只管授权：上传结果（是否上链、花费、复核）在对话 / 命令行里看，这里不下结论
+  return '<div class="eyebrow">' + (finished ? '上传已结束' : '授权已生效 · 临时钱包 ' + esc(short(INFO.operator)) + ' 正在写入') + '</div>'
+    + '<p class="big">授权完成。</p>'
+    + (top.length ? '<div class="list">' + top.map(function (t, k) { return rowHtml(3 + k, '补充临时钱包余额', '实际 gas 高于预估，再充一点；用不完同样退回', t); }).join('') + '</div>' : '')
+    + (S.error ? errHtml() : '')
+    + (finished && S.done.refundFailed ? '<div role="alert" class="alert"><b>余额没能自动退回</b><p>' + esc(S.done.refundHint || '') + '。回到对话 / 命令行按提示退回即可，钱还在你本机的临时钱包里。</p></div>' : '')
+    + '<div class="back"><b>回到对话 / 命令行查看' + (finished ? '上传结果' : '上传进度') + '</b>'
+    + (finished ? '上传已结束，可以关闭本页了。' : '上传完成前请先别关本页：万一实际 gas 高于预估，需要在这里再确认一次补充余额。') + '</div>'
+    + '<div class="list">'
+    + rowHtml(1, '给临时钱包充值', '', tx.fund)
+    + rowHtml(2, '授权临时钱包写入 ' + INFO.ttlHours + ' 小时', '', tx.auth)
+    + '</div>';
+}
+
+var last = { steps: '', main: '', side: '' };
+function render() {
+  if (!S || !INFO) return;
+  var tx = account ? txState() : null;
+  var step = tx ? stepOf(tx) : 0;
+  var html = !account ? (S.error ? '<h2>已中止</h2>' + '<div role="alert" class="alert"><b>' + esc(S.error.message) + '</b><p>没有发起任何交易，余额没有变动。重新运行部署即可。</p></div>' : S.tab === 'other' ? mainOtherTab() : main0())
+    : step === 3 ? mainDone(tx) : mainSign(tx);
+  $('tag').textContent = '命令行部署 · ' + (INFO.site || short(INFO.container)) + ' · ' + INFO.chainName;
+  document.title = 'TapePack · ' + (step === 3 ? '授权完成' : S.error ? '已中止' : S.tab === 'other' && !account ? '已在另一个标签页打开' : '钱包授权');
+  var st = stepsHtml(step), sd = sideHtml(tx);
+  if (st !== last.steps) { $('steps').innerHTML = st; last.steps = st; }
+  if (sd !== last.side) { $('side').innerHTML = sd; last.side = sd; }
+  if (html !== last.main) {
+    $('main').innerHTML = html; last.main = html;
+    document.querySelectorAll('.wl').forEach(function (b) { b.onclick = function () { connect(Number(b.dataset.w)); }; });
+  }
+}
+
+var stopped = false;
+function tick() {
+  api('/api/state', null, '&since=' + EVENTS.length).then(function (s) {
+    if (s.info) INFO = s.info;
+    if (s.events && s.events.length) EVENTS = EVENTS.concat(s.events);
+    S = s;
+    render();
+    if (s.pending && provider && account) forward(s.pending);
+    if (s.done || s.error) stopped = true;
+  }).catch(function () {}).then(function () { if (!stopped) setTimeout(tick, 800); });
+}
+tick();
+</script>
+</body></html>
