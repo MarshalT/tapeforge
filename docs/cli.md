@@ -278,6 +278,30 @@ node cli.mjs publish ./.tapepack --site 1.2.344 --dry-run
 
 `--dry-run` 不会读取私钥，也不会广播交易，只做链上读取、计划生成和 Gas 估算。适合在正式发布前核对。
 
+### 7. 增量部署
+
+链上已有档案时，以它为基准重新打包，只上传变化的文件：
+
+```bash
+node cli.mjs publish ./mysite --site 275.2.265 --incremental --agent --dry-run
+node cli.mjs pack ./mysite --site 275.2.265 --incremental --out ./.tapepack
+node cli.mjs plan ./.tapepack --site 275.2.265
+```
+
+- 基准读取：`lib/base.mjs` → 上游 `onchain.fetchBase`，读回 loader 卷表；首屏文本卷下载（含 INDEX_PATH 索引），其余卷有索引时只记路径不下载。
+- 打包：`pack` 带 `base` 参数，装配器产出增量卷（`d1.tpk`、`d2.tpk`…），旧卷记入 `keep` 不上传；入口 `index.html` 重写以引用新旧卷。
+- 清单：`tapepack-pack.json` 的 `outputs` 只含本次要上传的文件；`report.incremental` 记录 `mode`（delta/full）、`changed`、`kept`、`stale`。
+- `--incremental` 不按过期比例压实；`--full` 整体重传；增量时 `--cleanup` 自动忽略，避免删除仍被引用的旧卷。
+
+### 8. 费用估算（只读）
+
+```bash
+node cli.mjs estimate ./mysite
+node cli.mjs estimate ./.tapepack --json
+```
+
+逐链（bnb / xlayer / base）给出写入字节、笔数、Gas 与 L1 数据费折算的原生币和美元；不含服务费。
+
 ## 私钥
 
 私钥只允许两种来源，**不接受命令行明文**：

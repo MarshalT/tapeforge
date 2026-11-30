@@ -138,6 +138,26 @@ tapeforge deploy ./mysite --site 27.2.2 --agent --out ./.tapepack --yes
 
 `--agent` 模式下 Gas Station 代付 Gas，CLI 不收服务费；`--key` 模式由钱包自付 Gas。
 
+### 增量部署（只传变化的文件）
+
+链上已有档案时，可以以它为基准重新打包，只上传变化的卷：
+
+```bash
+# 1) 源目录直接增量发布（先读链上档案 → 增量打包 → 计划 → 发送）
+tapeforge publish ./mysite --site 275.2.265 --incremental --agent --dry-run
+tapeforge publish ./mysite --site 275.2.265 --incremental --agent --yes
+
+# 2) 也可以只做增量打包，再自行 plan / publish
+tapeforge pack ./mysite --site 275.2.265 --incremental --out ./.tapepack
+tapeforge plan ./.tapepack --site 275.2.265
+```
+
+- 增量打包会读回链上 loader 的卷表：首屏文本卷要下载（索引在里面），其余卷有索引就不下载，只按路径沿用（实测 275.2.265：下载 25,349 字节、跳过 0）。
+- 产物清单只列**本次要上传**的文件；沿用旧卷不重复上传（示例：改一行标题后只传 `index.html` + 新 `d1.tpk`，旧 `g0.tpk` 原样保留并被新入口引用）。
+- 显式 `--incremental` 不按“过期内容占比”压实；`--full` 强制整体重传。
+- 增量模式下 `--cleanup` 自动忽略，避免删掉仍被入口引用的旧卷。
+
+
 用本地私钥时，不要把私钥写在命令行参数里：
 
 ```bash

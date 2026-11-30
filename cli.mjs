@@ -3,10 +3,12 @@
 // 不沿用原站服务费。
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { Contract, formatEther, Interface, JsonRpcProvider, Wallet } from 'ethers';
 import { packSite, loadPack } from './lib/pack.mjs';
+import { fetchChainBase } from './lib/base.mjs';
 import { readSite } from './lib/upstream/pack.mjs';
 import { compareChains } from './lib/upstream/estimate.mjs';
 import { createBoard } from './lib/board.mjs';
@@ -34,7 +36,7 @@ import {
 const BOOL_FLAGS = new Set([
   'no-prune', 'force-prune', 'no-fallback', 'cleanup', 'dry-run', 'yes',
   'json', 'quiet', 'help', 'no-resume', 'agent', 'create2', 'no-cache',
-  'fix', 'with-contract', 'no-rpc',
+  'fix', 'with-contract', 'no-rpc', 'incremental', 'full',
 ]);
 const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain']);
 
@@ -57,6 +59,7 @@ function usage() {
 
 压缩：
   ${PROG} pack <站点目录> [--out <产物目录>] [--no-prune] [--keep <路径>] [--force-prune]
+  ${PROG} pack <站点目录> --site 275.2.265 --incremental   # 以链上现有档案为基准，只产出变化卷
   ${PROG} pack <站点目录> --json
 
 建电路板（没有容器时）：
@@ -89,6 +92,7 @@ function usage() {
 发布（不收费）：
   ${PROG} publish <产物目录> --site 1.2.344 --key env:TAPEPACK_PRIVATE_KEY [--yes]
   ${PROG} publish <产物目录> --site 1.2.344 --agent [--yes]
+  ${PROG} publish <站点目录> --site 275.2.265 --incremental --agent [--dry-run]   # 源目录直接增量发布
 
 一条命令压缩并发布：
   ${PROG} deploy <站点目录> --site 1.2.344 --key env:TAPEPACK_PRIVATE_KEY [--out <产物目录>] [--yes]
@@ -259,17 +263,47 @@ function planJson(site, plan, hash, gasPrice) {
   };
 }
 
+/**
+ * 读取链上现有档案作为增量基准（只读）。
+ * @returns {Promise<object|null>} null 表示链上还没有可用的 TapePack 档案
+ */
+async function baseForSite(opts, address = '') {
+  const rpcUrl = await pickRpc(opts);
+  const site = await resolveSite(rpcUrl, opts.site, address);
+  log(`增量基准  读取链上档案 ${site.short}（容器 ${shortAddress(site.container)}）`);
+  const base = await fetchChainBase({
+    container: site.container,
+    chainKey: 'xlayer',
+    rpcUrl,
+    onProgress: (p) => { if (!opts.quiet) log(`  取回 ${p.path || p.phase}`); },
+  });
+  if (!base) {
+    log('增量基准  链上没有可用的 TapePack 档案：本次整体上传');
+    return null;
+  }
+  log(`增量基准  ${base.groups.length} 个卷组，已下载 ${base.downloaded} 字节，跳过 ${base.skipped} 字节`);
+  return base;
+}
+
 async function cmdPack(opts, positional) {
   const siteDir = positional[0];
   if (!siteDir) throw new Error('pack 需要站点目录');
   const outDir = path.resolve(opts.out || path.join(process.cwd(), path.basename(siteDir) + '-tpk'));
+  const base = (opts.incremental && !opts.full) ? (opts.site ? await baseForSite(opts) : null) : null;
+  const mode = opts.incremental && base ? 'incremental' : 'auto';
+  if (opts.incremental && !opts.site) log('增量需要 --site（链上站点名或容器地址），已改为整体打包');
   const { manifest } = await packSite(siteDir, outDir, {
     prune: !opts['no-prune'],
     forcePrune: Boolean(opts['force-prune']),
     keep: opts.keep,
     preset: opts.preset || 'default',
+    strategy: opts.strategy,
+    base,
+    mode,
     quiet: Boolean(opts.quiet),
   });
+  const inc = manifest.report?.incremental;
+  if (inc) log(`增量结果  ${inc.mode}：${inc.reason || ''}${inc.changed ? `（变更 ${inc.changed.length} 个文件）` : ''}`);
   if (opts.json) {
     console.log(JSON.stringify({
       ok: true,
@@ -278,10 +312,12 @@ async function cmdPack(opts, positional) {
       sourceFiles: manifest.sourceFiles,
       keptFiles: manifest.keptFiles,
       rawBytes: manifest.rawBytes,
+      optimizedBytes: manifest.optimizedBytes,
       packedBytes: manifest.packedBytes,
       pruned: manifest.pruned,
       prunedBytes: manifest.prunedBytes || 0,
       pruneSuspect: manifest.pruneSuspect,
+      incremental: inc ? { mode: inc.mode, reason: inc.reason, changed: inc.changed, removed: inc.removed, kept: inc.kept } : null,
       outputs: manifest.outputs.map((o) => ({ path: o.path, size: o.size, sha256: o.sha256 })),
     }, null, 2));
   } else {
@@ -318,10 +354,12 @@ async function buildRemotePlan(opts, pack, siteName, key, agentAddress = '') {
     throw new Error(`当前钱包 ${address} 不是站点持有人，也没有编辑权限；持有人 ${site.owner}`);
   }
   const existing = await readExisting(rpcUrl, site.container, site.count);
+  const delta = pack.manifest?.report?.incremental?.mode === 'delta';
+  if (delta && opts.cleanup) log('增量打包：忽略 --cleanup，避免删除仍被入口引用的旧卷');
   const plan = buildPlan(pack.outputs, site.container, {
     chunkMax: opts['chunk-size'],
     fallback: site.fallback,
-    cleanup: Boolean(opts.cleanup),
+    cleanup: Boolean(opts.cleanup) && !delta,
     existing,
     noFallback: Boolean(opts['no-fallback']),
   });
@@ -394,10 +432,29 @@ async function cmdCircuits(opts) {
 }
 
 async function cmdPublish(opts, positional) {
-  const packDir = positional[0];
-  if (!packDir) throw new Error('publish 需要产物目录（先用 pack 生成）');
+  const input = positional[0];
+  if (!input) throw new Error('publish 需要站点目录或产物目录（产物目录先用 pack 生成）');
   if (!opts.site) throw new Error('publish 需要 --site，例如 1.2.344');
-  const pack = loadPack(path.resolve(packDir));
+  const dir = path.resolve(input);
+  let packDir = dir;
+  // 直接传源站点目录：先打包（--incremental 时以链上档案为基准）
+  if (!fs.existsSync(path.join(dir, 'tapepack-pack.json'))) {
+    if (!fs.existsSync(path.join(dir, 'index.html'))) throw new Error('目录里既没有 tapepack-pack.json，也没有 index.html');
+    const outDir = opts.out ? path.resolve(opts.out) : fs.mkdtempSync(path.join(os.tmpdir(), 'tapeforge-pack-'));
+    const base = (opts.incremental && !opts.full) ? await baseForSite(opts) : null;
+    await packSite(dir, outDir, {
+      prune: !opts['no-prune'],
+      forcePrune: Boolean(opts['force-prune']),
+      keep: opts.keep,
+      preset: opts.preset || 'default',
+      strategy: opts.strategy,
+      base,
+      mode: opts.incremental && base ? 'incremental' : 'auto',
+      quiet: Boolean(opts.quiet),
+    });
+    packDir = outDir;
+  }
+  const pack = loadPack(packDir);
   if (opts.agent && opts.key) throw new Error('--agent 和 --key 只能选一个');
   const useAgent = Boolean(opts.agent);
   const key = useAgent ? null : (opts['dry-run'] && !opts.key ? null : readKey(opts.key || 'env:TAPEPACK_PRIVATE_KEY'));
@@ -406,6 +463,8 @@ async function cmdPublish(opts, positional) {
   printSite(site);
   printPlan(plan, site, gasPrice);
   if (useAgent) log(`签名     Agent 钱包（${address}，Gas Station 代付）`);
+  const inc = pack.manifest?.report?.incremental;
+  if (inc) log(`增量     ${inc.mode}：${inc.reason || ''}${inc.changed ? `（变更 ${inc.changed.length} 个文件）` : ''}`);
 
   if (!plan.calls.length) {
     if (opts.json) console.log(JSON.stringify({ ok: true, noop: true, ...planJson(site, plan, hash, gasPrice) }, null, 2));
