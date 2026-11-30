@@ -40,7 +40,7 @@ const BOOL_FLAGS = new Set([
   'json', 'quiet', 'help', 'no-resume', 'agent', 'create2', 'no-cache',
   'fix', 'with-contract', 'no-rpc', 'incremental', 'full', 'fresh',
 ]);
-const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain']);
+const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain', 'owner', 'container']);
 
 // 单文件二进制里用实际 exe 名，源码/包装脚本模式统一用 tapeforge。
 const BUNDLED = typeof __TAPEFORGE_BUNDLED__ !== 'undefined'
@@ -118,9 +118,14 @@ function usage() {
   ${PROG} contract compile <项目目录> --contract MyToken [--framework auto|hardhat|foundry|solc] [--sol contracts/MyToken.sol] [--out artifact.json]
   ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --key env:TAPEPACK_PRIVATE_KEY [--constructor-args '["0x..."]'] [--value 0] [--create2] [--dry-run]
   ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --agent [--constructor-args '["0x..."]'] [--salt my-salt] [--yes]
+  ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --agent --owner wallet [--dry-run]
+  ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --agent --owner container --site 275.2.265 [--dry-run]
   说明：普通钱包默认标准 CREATE；--agent 默认走 CREATE2（Arachnid 工厂 0x4e59...），也可 --key ... --create2 手动走 CREATE2。
         编译会优先用项目自己的 Hardhat/Foundry；都没有时用内置 solc 0.8.39。安装指导见技能 references/contracts.md。
-        CREATE2 部署时新合约的 msg.sender 是工厂；若合约用 Ownable(msg.sender)，owner 会是工厂而不是 Agent 钱包，请在构造函数显式传 owner。
+        --owner wallet 表示合约 owner 是签名钱包；--owner container 表示 owner 是站点容器（需 --site 或 --container）。
+        注入 owner 要求构造函数第一个参数是 address；--constructor-args 从此只需给后面的参数。
+        owner 是容器时，管理调用必须经容器 execute()（CLI 暂未提供 call 命令），部署钱包不能直接调 onlyOwner。
+        未给 --owner 时保持原行为；CREATE2 部署若合约用 Ownable(msg.sender)，owner 会是工厂，请显式指定 owner。
 
 通用参数：
   --rpc <url>        指定 X Layer RPC（默认自动切换官方节点）
@@ -807,6 +812,23 @@ async function cmdContract(opts, positional) {
       const ok = await confirm('将发送合约部署交易（会消耗 gas/OKB），继续？[y/N] ', opts);
       if (!ok) throw new Error('已取消');
     }
+    let ownerMode = '';
+    let ownerAddress = '';
+    if (opts.owner) {
+      const raw = String(opts.owner).trim();
+      const low = raw.toLowerCase();
+      if (low === 'agent' || low === 'wallet' || low === 'deployer') ownerMode = 'wallet';
+      else if (low === 'container') {
+        ownerMode = 'container';
+        ownerAddress = opts.container || (opts.site ? (await inspectSite(opts.site)).container : '');
+        if (!ownerAddress) throw new Error('--owner container 需要 --site <站点名> 或 --container <0x地址>');
+      } else if (/^0x[0-9a-fA-F]{40}$/.test(raw)) {
+        ownerMode = 'address';
+        ownerAddress = raw;
+      } else {
+        throw new Error('--owner 只支持 wallet / container / 0x 地址');
+      }
+    }
     const result = await deployContract({
       artifactPath: opts.artifact,
       constructorArgs: opts['constructor-args'] || '',
@@ -818,6 +840,8 @@ async function cmdContract(opts, positional) {
       factory: opts.factory || DEFAULT_CREATE2_FACTORY,
       rpcUrl: opts.rpc || null,
       dryRun,
+      ownerMode,
+      owner: ownerAddress,
       onLog: (line) => { if (!opts.quiet) log(line); },
     });
     if (opts.json) {
@@ -826,6 +850,8 @@ async function cmdContract(opts, positional) {
     }
     log(`模式      ${result.mode}`);
     log(`部署者    ${result.deployer || '(dry-run 未指定)'}`);
+    if (result.ownerMode) log(`owner     ${result.ownerMode}${result.ownerAddress ? ` (${result.ownerAddress})` : '（按签名钱包）'}`);
+    if (ownerMode === 'container') log('提示      owner 是容器：管理调用必须经容器 execute()，部署者钱包不能直接调用 onlyOwner');
     if (result.factory) log(`工厂      ${result.factory}`);
     if (result.salt) log(`salt      ${result.salt}`);
     if (result.predictedAddress) log(`预测地址  ${result.predictedAddress}`);

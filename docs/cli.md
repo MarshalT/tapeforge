@@ -198,42 +198,41 @@ onchainos wallet contract-call --chain xlayer --from <agent> ...
 
 ### 5. 合约编译与部署
 
-**部署前必须先确认 owner 归属**，不要默认：
+部署前必须选 owner 归属，用 `--owner` 显式指定，不要靠 `msg.sender` 默认：
 
-- 跟部署钱包：`initialOwner = 部署钱包`；Agent 钱包部署 gas 由 Gas Station 代付，用户不付 gas；
-- 跟容器：`initialOwner = 容器地址`；权限跟 circuit NFT，管理要经容器 `execute`，当前 X Layer 至少 `0.0013 OKB`/次。
+| 写法 | owner 是谁 | 适用 |
+| --- | --- | --- |
+| `--owner wallet` | 当前签名钱包（`--agent` 的 Agent 钱包或 `--key` 的 EOA） | 你自己管合约，直接调 `onlyOwner` |
+| `--owner container` | 站点容器地址（由 `--site` 或 `--container` 解析） | 权限跟站点/电路 NFT 走；管理调用要经容器 `execute`，当前 X Layer 至少 `0.0013 OKB`/次 |
+| `--owner 0x…` | 指定地址（多签、时间锁、另一台机器） | 需要显式控制方 |
 
-先 `--dry-run` 列出 owner 地址和费用，用户确认后再 `--yes`。
+规则：`--owner` 会把地址注入构造函数的**第 1 个参数**，所以构造函数第一个参数必须是 `address`；`--constructor-args` 只需给后面的参数。不给 `--owner` 时是旧行为（参数原样传，不做注入）。
+
+先 `--dry-run` 列出 owner 地址、预测地址和 gas，确认后再 `--yes`。
 
 ```bash
 # 编译：优先用项目自己的 Hardhat/Foundry；都没有时用内置 solc 0.8.39
 node cli.mjs contract compile ./my-project --contract MyToken
 
-# 普通钱包：标准 CREATE，owner 通常是部署钱包
+# owner = Agent 钱包（合约构造函数写成 constructor(address owner_)）
 node cli.mjs contract deploy \
   --artifact ./my-project/.tapepack/contracts/MyToken.json \
-  --key env:TAPEPACK_PRIVATE_KEY \
-  --constructor-args '["0x..."]' \
-  --yes
+  --agent --owner wallet --dry-run
 
-# Agent 钱包：默认走 CREATE2，部署到 Arachnid 工厂
+# owner = 站点容器（权限跟站点走）
 node cli.mjs contract deploy \
   --artifact ./my-project/.tapepack/contracts/MyToken.json \
-  --agent \
-  --constructor-args '["0x..."]' \
-  --salt my-token-v1 \
-  --yes
+  --agent --owner container --site 275.2.265 --dry-run
+
+# owner = 多签地址
+node cli.mjs contract deploy \
+  --artifact ./my-project/.tapepack/contracts/MyToken.json \
+  --key env:TAPEPACK_PRIVATE_KEY --owner 0x... --yes
 ```
 
-先只读演练，不广播：
+输出会给出 `mode`、`owner`、`predictedAddress`、`initCodeChars`、`gasEstimate`。`--dry-run` 不读私钥、不发送交易，也不会因为容器模式而调用容器。
 
-```bash
-node cli.mjs contract deploy \
-  --artifact ./my-project/.tapepack/contracts/MyToken.json \
-  --agent --salt my-token-v1 --dry-run
-```
-
-输出会给出 `mode`、`predictedAddress`、`initCodeChars`、`gasEstimate`。`--dry-run` 不读私钥、不发送交易。
+`--owner container` 的注意点：owner 是容器合约，部署钱包不是 owner，`onlyOwner` 函数必须经容器 `execute(address to,uint256 value,bytes data,uint8 operation)` 调用，并支付容器的 `EXEC_FEE`。CLI 目前只负责部署，还没有 `contract call` 子命令；部署后要调管理函数，得先补这一层（或手工在别的工具里发 `execute`）。
 
 编译来源：
 
@@ -266,7 +265,7 @@ foundryup
 | 普通 EOA + `--create2` | `--key ... --create2` | CREATE2（工厂） | CREATE2 工厂 |
 | Agent 钱包 | `--agent` | CREATE2（工厂） | CREATE2 工厂 |
 
-**CREATE2 所有权坑**：如果合约构造函数写的是 `Ownable(msg.sender)`，通过 CREATE2 工厂部署后 owner 会是工厂，不是 Agent 钱包。要 owner 是 Agent 钱包，请在构造函数显式接收 `initialOwner` 并传 Agent 地址，或提供一个部署后由工厂/多签转移所有权的流程。`deploy` 结束后会读合约的 `owner()`，如果 owner 是工厂会打印警告。
+**CREATE2 所有者坑已由 `--owner` 解决**：合约构造函数只写 `Ownable(msg.sender)` 时，CREATE2 部署的 owner 会是工厂，谁都动不了。用 `--owner wallet` / `--owner container` 让 CLI 把 owner 注入构造函数第 1 个参数，就与 `msg.sender` 无关了。不给 `--owner` 时仍按旧行为，并会在部署后读 `owner()`，发现是工厂就打印警告。
 
 **大合约限制**：Agent 钱包通过 `onchainos wallet contract-call --input-data` 传 calldata，受操作系统命令行长度限制。Windows 约 32K 字符，macOS 约 1MB；CLI 在 Windows 上对 Agent CREATE2 设了 26K 字符的安全阈值。超过阈值请改用普通钱包部署，或把合约拆小。普通钱包不受这个命令行限制。
 
