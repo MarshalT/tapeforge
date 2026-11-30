@@ -1,10 +1,10 @@
 # TapeForge
 
-TapeForge 是一个 X Layer 静态站点 CLI：把静态站点压缩成 TapePack 档案（压缩内核来自 `@tapepack/core`，已内置在 `vendor/tapepack/`），检查链上发布计划，并用本地私钥或 OnchainOS Agent 钱包发布到 X Layer；`--agent` 发布时 Gas 由 Gas Station 代付。
+TapeForge 是一个 X Layer 静态站点 CLI：把静态站点压缩成 TapePack 档案（压缩内核固定为 `@tapepack/core@0.2.4`，已内置在 `vendor/tapepack/`），检查链上发布计划，并用本地私钥或 OnchainOS Agent 钱包发布到 X Layer；`--agent` 发布时 Gas 由 Gas Station 代付。
 
 仓库根目录现在就是 npm 包根目录，可以直接从 GitHub 安装，不需要下载预编译二进制。
 
-> 命名约定：**TapeForge** 是本项目的 CLI 与建站/发布工具；**TapePack** 是它使用的压缩档案格式与压缩内核（`@tapepack/core`），已内置在 `vendor/tapepack/`，不需要单独安装。
+> 命名约定：**TapeForge** 是本项目的 CLI 与建站/发布工具；**TapePack** 是它使用的压缩档案格式与压缩内核（`@tapepack/core@0.2.4`），已内置在 `vendor/tapepack/`，不需要单独安装。
 
 ## 从 GitHub 安装（推荐开发者）
 
@@ -202,7 +202,7 @@ contract    合约编译 / 部署（需要 solc）
 cli.mjs                  CLI 入口
 bootstrap.mjs            环境自检 / 首次安装
 lib/                     压缩、链上计划、发布、电路扫描、合约部署
-vendor/tapepack/         TapePack 压缩内核（来自 @tapepack/core）、loader 模板和许可证
+vendor/tapepack/         TapePack 压缩内核（固定为 @tapepack/core@0.2.4）、loader 模板和许可证
 scripts/                 辅助脚本
 test/                    测试
 docs/cli.md              源码模式完整命令说明
@@ -210,6 +210,14 @@ build-binary.mjs         单文件二进制构建脚本
 ```
 
 `vendor/` 只保留 TapePack 压缩内核和 `TAPEPACK-LICENSE.txt`，不包含前端插件文件。`solc` 和 `onchainos` 不打入源码安装包；前者是可选合约编译依赖，后者是外部钱包程序。
+
+## 压缩内核版本（@tapepack/core@0.2.4）
+
+压缩内核固定为 **`@tapepack/core@0.2.4`**（npm 上当前最新版本），已 vendor 到 `vendor/tapepack/`，安装时不再拉取该依赖。与上游逐文件核对结果：
+
+- `vendor/tapepack/vendor/assemble.mjs`、`firstscreen.mjs`、`tpk.mjs`：与上游 0.2.4 逐字节一致（SHA256 相同）；
+- `vendor/tapepack/vendor/prune.mjs`：在上游 0.2.4 基础上增加了 `keepPaths` 参数，供 CLI 的 `--keep` 使用；上游版本没有该参数；
+- 除上面这一处差异外没有其他改动。升级内核时必须重新核对这三类文件，尤其是 `prune.mjs` 的补丁是否已被上游吸收。
 
 ## 安全说明
 

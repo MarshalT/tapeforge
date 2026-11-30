@@ -5,7 +5,7 @@ description: "在 X Layer 上从零建站并发布静态网站：已有容器直
 
 # TapeForge
 
-> 命名约定：**TapeForge** 是本项目的 CLI 与建站/发布工具；**TapePack** 是它使用的压缩档案格式与内核（`@tapepack/core`），已内置，不需要单独安装。文档里的命令一律是 `tapeforge`。
+> 命名约定：**TapeForge** 是本项目的 CLI 与建站/发布工具；**TapePack** 是它使用的压缩档案格式与内核（`@tapepack/core@0.2.4`），已内置，不需要单独安装。文档里的命令一律是 `tapeforge`。
 
 把静态网站发布到 X Layer 的 TapeOut/TapeKit 容器，并把项目自己的 Solidity 合约编译、部署到 X Layer。覆盖三条路径：
 
