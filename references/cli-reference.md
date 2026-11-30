@@ -139,7 +139,7 @@ tapeforge estimate ./site                        # 三链费用对比
 - `--artifact <path>`：`contract compile` 产出的统一 artifact JSON。
 - `--key env:VAR` / `--key file:/abs/path`：普通私钥钱包，默认标准 CREATE。
 - `--agent`：本机 OnchainOS Agent 钱包，默认 CREATE2；与 `--key` 二选一。
-- `--owner wallet|container|0x…`：owner 归属。`wallet` 用签名钱包地址；`container` 用站点容器（配 `--site` 或 `--container`）；`0x…` 用指定地址。owner 会被注入构造函数**第 1 个参数**，因此构造函数第一个参数必须是 `address`。
+- `--owner wallet|container|0x…`：owner 归属，**构造函数首参为 `address` 时必填**（缺失直接报错，dry-run 也过不了）。`wallet` 用签名钱包地址；`container` 用站点容器（配 `--site` 或 `--container`）；`0x…` 用指定地址。owner 会被注入构造函数**第 1 个参数**，因此构造函数第一个参数必须是 `address`。
 - `--container <address>`：直接指定容器地址，等价于 `--owner container` 的地址来源。
 - `--create2`：普通私钥钱包也走 CREATE2（Arachnid 工厂）。
 - `--factory <address>`：CREATE2 工厂；默认 `0x4e59b44847b379578588920cA78FbF26c0B4956C`。

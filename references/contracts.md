@@ -18,7 +18,7 @@
 
 - 合约构造函数第一个参数必须是 `address`（否则 CLI 直接报错）；
 - `--constructor-args` 从此只给 owner 之后的参数；
-- 不给 `--owner` 时是旧行为，参数原样传、不注入，此时 CREATE2 若遇 `Ownable(msg.sender)` 会锁死。
+- 构造函数第一个参数是 `address` 时 `--owner` **必填**：缺失直接报错，dry-run 也过不了；旧版"不注入"的行为已废弃。
 
 | 写法 | owner | 管理调用 |
 |---|---|---|

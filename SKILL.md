@@ -295,7 +295,7 @@ tapeforge contract compile ./my-project --contract StarterCounter
 
 - 合约构造函数第一个参数必须是 `address`，否则 CLI 直接报错；
 - `--constructor-args` 从此只给后面的参数，不再包含 owner；
-- 不给 `--owner` 时保持旧行为（参数原样传、不注入），并且 CREATE2 部署若合约写死 `Ownable(msg.sender)`，owner 会是工厂，等于锁死；
+- 构造函数首参是 `address` 时 `--owner` **必填**：缺失 CLI 直接报错，dry-run 也过不了；首参不是 `address` 的合约不需要 `--owner`；
 - 容器模式的 owner 是合约地址，部署钱包不是 owner，**没有 `contract call` 就调不动管理函数**。
 
 先只做 `--dry-run`，把两种选择的 owner 地址、预测地址、gas 列给用户；用户明确选择后再加 `--yes`。未确认前不要发交易。
@@ -410,7 +410,7 @@ open "https://<token>-2-<cpu>.tapekit.org/"
 - **编辑权**：`SiteRegistry` 是 `onlyEditor`；持有人或持有人通过 `setOperator` 临时授权的人可写。挂单期间不能编辑，需先下架。
 - **费用**：CLI 不收服务费；链上 mint/tapeout/open 费用付给协议。`--agent` 的 Gas Station 只代付 gas，不代付 open 等 value。
 - **大站**：硬限制 5000 文件 / 64MB；20MB 整站约 858 笔交易，不适合当普通网页首发。详见 `references/limits.md`。
-- **项目合约所有权**：必须用 `--owner` 显式选，`wallet`（签名钱包）/ `container`（站点容器）/ `0x…`（指定地址）；owner 由 CLI 注入构造函数第 1 个参数，所以构造函数第一个参数必须是 `address`，`--constructor-args` 只给后面的参数。不给 `--owner` 时是旧行为：Agent 走 CREATE2，新合约的 `msg.sender` 是工厂，合约若写死 `Ownable(msg.sender)` 就锁死。owner=容器时，管理调用必须经 `contract call --container/--site` 包成容器 `execute`，本机实测 X Layer 每次 `0.0013 OKB`。详见 `references/contracts.md` 和 `references/ownership.md`。
+- **项目合约所有权**：必须用 `--owner` 显式选，`wallet`（签名钱包）/ `container`（站点容器）/ `0x…`（指定地址）；owner 由 CLI 注入构造函数第 1 个参数，所以构造函数第一个参数必须是 `address`，`--constructor-args` 只给后面的参数。构造函数首参是 `address` 时漏写 `--owner` 会直接报错（dry-run 也过不了），不会退化成 CREATE2 工厂当 owner。owner=容器时，管理调用必须经 `contract call --container/--site` 包成容器 `execute`，本机实测 X Layer 每次 `0.0013 OKB`。详见 `references/contracts.md` 和 `references/ownership.md`。
 - **付费确认**：`mint / tapeout / open / bind / 合约部署` 都是付费链上操作。先 `--dry-run` 列费用/地址，等用户明确确认后再加 `--yes`；不要自动连续 mint 或自动部署。
 - **赞赏询问**：发布成功且验收通过后，可询问一次是否赞赏作者；自愿、不自动转账、不作为发布条件。地址见“发布完成后的可选赞赏询问”。
 

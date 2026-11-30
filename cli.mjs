@@ -128,7 +128,8 @@ function usage() {
         编译会优先用项目自己的 Hardhat/Foundry；都没有时用内置 solc 0.8.39。安装指导见技能 references/contracts.md。
         --owner wallet 表示合约 owner 是签名钱包；--owner container 表示 owner 是站点容器（需 --site 或 --container）。
         注入 owner 要求构造函数第一个参数是 address；--constructor-args 从此只需给后面的参数。
-        owner 是容器时，管理调用必须经容器 execute()（CLI 暂未提供 call 命令），部署钱包不能直接调 onlyOwner。
+        构造函数第一个参数是 address 时 --owner 必填：缺失直接报错，dry-run 也不会通过。
+        owner 是容器时，部署钱包不是 owner，管理调用用 contract call --container/--site 包成 execute。
         未给 --owner 时保持原行为；CREATE2 部署若合约用 Ownable(msg.sender)，owner 会是工厂，请显式指定 owner。
 
 通用参数：
