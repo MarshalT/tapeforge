@@ -594,11 +594,15 @@ async function cmdDeploy(opts, positional) {
   if (!siteDir) throw new Error('deploy 需要站点目录');
   if (!opts.site) throw new Error('deploy 需要 --site，例如 1.2.344');
   const outDir = path.resolve(opts.out || path.join(process.cwd(), path.basename(siteDir) + '-tpk'));
+  const base = (opts.incremental && !opts.full) && opts.site ? await baseForSite(opts) : null;
   await packSite(siteDir, outDir, {
     prune: !opts['no-prune'],
     forcePrune: Boolean(opts['force-prune']),
     keep: opts.keep,
     preset: opts.preset || 'default',
+    strategy: opts.strategy,
+    base,
+    mode: opts.incremental && base ? 'incremental' : 'auto',
     quiet: Boolean(opts.quiet),
   });
   // 让 deploy 复用 publish 的完整流程；命令参数原样传入。
