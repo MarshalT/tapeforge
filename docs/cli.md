@@ -302,6 +302,31 @@ node cli.mjs estimate ./.tapepack --json
 
 逐链（bnb / xlayer / base）给出写入字节、笔数、Gas 与 L1 数据费折算的原生币和美元；不含服务费。
 
+### 9. 链上盘点：inspect / diff / sites（全部只读）
+
+```bash
+# 链上现状：文件、字节、分片数、SHA、更新时间、整站重写 gas
+node cli.mjs inspect 275.2.265
+node cli.mjs inspect 0x78a9F3940487212dA37F50C9dF118d1006ea97d6 --fresh --json
+
+# 本地与链上的差异：same / changed / added / removed + 将发的 putFile/appendChunk/removeFile
+node cli.mjs diff ./mysite --site 275.2.265
+node cli.mjs diff ./.tapepack --site 275.2.265 --json
+
+# 按钱包反查持有的站点（跨链，首次约 40 秒，之后走缓存）
+node cli.mjs sites --agent
+node cli.mjs sites 0x8409B9B0AcB9d821B742b3145Fb05FB82dD9316b --chain xlayer
+```
+
+要点：
+
+- 三个命令都只读，不发交易，也不产生服务费。
+- `inspect` 的 `--fresh` 跳过本地缓存直接重读链上；不加则命中缓存就快。
+- `diff` 的目录里有 `tapepack-pack.json` 就直接用，没有则先打包到临时目录（不会写进源目录）。
+- 链上入口已是 `index.html` 时，`diff` 不会生成多余的 `setFallback`（上游 CLI 无条件生成这一笔）。
+- `.well-known` 等点目录文件单独保留，不计入 `removed`。
+- 链上残留但入口已不引用的旧卷会出现在 `removed` 里，配合 `publish --cleanup` 或按计划 `removeFile` 清理。
+
 ## 私钥
 
 私钥只允许两种来源，**不接受命令行明文**：

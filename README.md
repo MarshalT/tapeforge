@@ -178,7 +178,24 @@ Remove-Item Env:TAPEPACK_PRIVATE_KEY
 tapeforge publish ./.tapepack --site 27.2.2 --key file:/绝对路径/publish-key.txt --yes
 ```
 
-### 6. 没有电路板
+### 6. 只读盘点与差异预演
+
+这三个命令都不发交易：
+
+```bash
+# 链上现在到底有什么（文件、大小、分片、更新时间、整站重写 gas）
+tapeforge inspect 275.2.265
+
+# 本地产物与链上差什么（目录没打包会先自动打包，只列计划不发送）
+tapeforge diff ./site --site 275.2.265
+
+# 不记得站点名时，按钱包地址反查各链持有的站点
+tapeforge sites --agent --chain xlayer
+```
+
+`diff` 列出的 `putFile` / `appendChunk` / `removeFile` 就是真正发布会发的动作；入口已经是 `index.html` 时不会再多发一笔 `setFallback`。
+
+### 7. 没有电路板
 
 先 dry-run 报价，不要直接 mint：
 
@@ -192,7 +209,7 @@ tapeforge board --agent --dry-run --state ./.tapepack-board.json
 tapeforge board --agent --state ./.tapepack-board.json --yes
 ```
 
-### 7. 激活站点名
+### 8. 激活站点名
 
 新容器 open 后还需要 bind：
 
@@ -208,6 +225,10 @@ pack        压缩静态站点，生成 TapePack 产物
 plan        只读检查链上计划和费用
 publish     发布已有产物
 deploy      压缩并发布
+estimate    只读估算三链上链费用
+inspect     只读盘点链上站点文件
+diff        只读预演本地与链上的差异
+sites       只读按钱包地址反查持有的站点
 circuits    扫描当前钱包持有的电路 NFT
 board       没有电路板时 mint / tapeout / open
 bind        激活站点域名

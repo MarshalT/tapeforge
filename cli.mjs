@@ -11,6 +11,8 @@ import { packSite, loadPack } from './lib/pack.mjs';
 import { fetchChainBase } from './lib/base.mjs';
 import { readSite } from './lib/upstream/pack.mjs';
 import { compareChains } from './lib/upstream/estimate.mjs';
+import { inspectSite, diffSite } from './lib/upstream/chain-read.mjs';
+import { listSites } from './lib/upstream/deploy-run.mjs';
 import { createBoard } from './lib/board.mjs';
 import { normalizeChain, scanOwnedCircuits } from './lib/circuits.mjs';
 import { compileContract, deployContract, DEFAULT_CREATE2_FACTORY } from './lib/contract.mjs';
@@ -36,7 +38,7 @@ import {
 const BOOL_FLAGS = new Set([
   'no-prune', 'force-prune', 'no-fallback', 'cleanup', 'dry-run', 'yes',
   'json', 'quiet', 'help', 'no-resume', 'agent', 'create2', 'no-cache',
-  'fix', 'with-contract', 'no-rpc', 'incremental', 'full',
+  'fix', 'with-contract', 'no-rpc', 'incremental', 'full', 'fresh',
 ]);
 const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain']);
 
@@ -76,6 +78,20 @@ function usage() {
 估算链上费用（只读，三链对比）：
   ${PROG} estimate <站点目录|产物目录> [--json]
   说明：逐链给出写入字节、笔数、Gas 与 L1 数据费折算的原生币与美元；不含服务费。
+
+盘点链上站点（只读）：
+  ${PROG} inspect <站点名|容器地址> [--fresh] [--json]
+  说明：列出链上文件、字节、分片数、SHA、更新时间，以及整站重写一遍的 gas 估算。
+
+差异预演（只读，不发交易）：
+  ${PROG} diff <产物目录|站点目录> --site 275.2.265 [--json]
+  说明：逐文件对比本地与链上，列出 same/changed/added/removed 与要发的 putFile/appendChunk/removeFile；
+        .well-known 等点目录链上文件单独保留，不计删除。
+
+按钱包查持有的站点（只读）：
+  ${PROG} sites <钱包地址> [--chain bnb,xlayer,base] [--json]
+  ${PROG} sites --agent [--chain xlayer]
+  说明：不记得站点名时按地址反查；首次约 40 秒（遍历各链处理器），之后走缓存。
 
 扫描当前钱包持有的电路（只读）：
   ${PROG} circuits [--chain xlayer] [--agent | --address 0x...] [--no-cache] [--json]
@@ -343,6 +359,89 @@ async function cmdEstimate(opts, positional) {
     log(`${String(r.chain).padEnd(8)} ${String(r.bytes).padStart(8)} B  ${String(r.calls).padStart(3)} 笔  ${r.totalNative} ${r.currency}  ≈ $${r.totalUsd}  (${r.gasPriceGwei} gwei)`);
   }
   log('说明：仅估算链上写入费用（Gas + L1 数据费），不含任何服务费；本 CLI 不收服务费。');
+}
+
+async function cmdInspect(opts, positional) {
+  const target = positional[0];
+  if (!target) throw new Error('inspect 需要站点名或容器地址，例如 275.2.265');
+  const r = await inspectSite(target, { fresh: Boolean(opts.fresh) });
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, ...r }, null, 2));
+    return;
+  }
+  log(`站点      ${r.name}（chainId ${r.chainId}）`);
+  log(`容器      ${r.container}`);
+  log(`入口      ${r.fallback || '-'}`);
+  log(`文件      ${r.fileCount} 个 / ${r.bytes} 字节`);
+  for (const f of r.files) {
+    const when = f.updatedAt ? new Date(Number(f.updatedAt) * 1000).toISOString().slice(0, 10) : '-';
+    log(`  ${f.path.padEnd(24)} ${String(f.size).padStart(9)} B  chunks=${String(f.chunks).padStart(2)}  sha=${String(f.sha).slice(0, 12)}  ${when}`);
+  }
+  log(`重写估算  ${r.gasEstimate.gasTotal} gas`);
+}
+
+async function cmdDiff(opts, positional) {
+  const target = positional[0];
+  if (!target) throw new Error('diff 需要产物目录或站点目录');
+  if (!opts.site) throw new Error('diff 需要 --site，例如 275.2.265');
+  const dir = path.resolve(target);
+  let outputs;
+  if (fs.existsSync(path.join(dir, 'tapepack-pack.json'))) {
+    outputs = loadPack(dir).outputs;
+  } else {
+    if (!fs.existsSync(path.join(dir, 'index.html'))) throw new Error('目录里既没有 tapepack-pack.json，也没有 index.html');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tapeforge-diff-'));
+    await packSite(dir, tmp, {
+      prune: !opts['no-prune'],
+      forcePrune: Boolean(opts['force-prune']),
+      keep: opts.keep,
+      preset: opts.preset || 'default',
+      strategy: opts.strategy,
+      quiet: Boolean(opts.quiet),
+    });
+    outputs = loadPack(tmp).outputs;
+    log(`临时产物  ${tmp}`);
+  }
+  // 链上入口已经正确时不再生成 setFallback（上游 CLI 无条件带这一笔，属于白花 gas）
+  const remote = await inspectSite(opts.site);
+  const fallbackOpt = remote.fallback === 'index.html' ? undefined : 'index.html';
+  const d = await diffSite(outputs, opts.site, { fallback: fallbackOpt });
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, site: d.site, same: d.same, changed: d.changed, added: d.added, removed: d.removed, keptDot: d.keptDot, updateBytes: d.updateBytes, fullBytes: d.fullBytes, planCalls: d.plan.calls.map((c) => ({ op: c.op, path: c.path })) }, null, 2));
+    return;
+  }
+  log(`站点      ${d.site.name}（容器 ${shortAddress(d.site.container)}）`);
+  log(`相同      ${d.same.length} 个：${d.same.map((x) => x.path).join('、') || '-'}`);
+  log(`变更      ${d.changed.length} 个：${d.changed.map((x) => `${x.path}(${x.wasBytes}→${x.bytes})`).join('、') || '-'}`);
+  log(`新增      ${d.added.length} 个：${d.added.map((x) => `${x.path}(${x.bytes})`).join('、') || '-'}`);
+  log(`删除      ${d.removed.length} 个：${d.removed.map((x) => `${x.path}(${x.bytes})`).join('、') || '-'}`);
+  if (d.keptDot.length) log(`保留点目录 ${d.keptDot.join('、')}`);
+  log(`上传量    ${d.updateBytes} 字节（整体重传 ${d.fullBytes} 字节）`);
+  if (d.plan.calls.length) {
+    log(`计划      ${d.plan.calls.length} 笔：`);
+    for (const c of d.plan.calls) log(`  ${c.op.padEnd(12)} ${c.path || ''}`);
+  } else {
+    log('链上已是最新，无需写入。');
+  }
+  log('说明：diff 只读，不发交易；本 CLI 不收服务费。');
+}
+
+async function cmdSites(opts, positional) {
+  let owner = positional[0] || opts.address || '';
+  if (!owner && opts.agent) owner = await agentWalletAddress();
+  if (!owner) throw new Error('sites 需要钱包地址，或用 --agent 查询本机 Agent 钱包');
+  const chains = opts.chain ? String(opts.chain).split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+  log('读取各链名下的站点（首次约 40 秒，之后有缓存）…');
+  const r = await listSites(owner, { chains, rpcUrls: opts.rpc ? [opts.rpc] : undefined });
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, ...r }, null, 2));
+    return;
+  }
+  log(`钱包      ${r.owner}  站点 ${r.sites.length} 个`);
+  for (const x of r.sites) {
+    log(`${x.deployable ? '✓' : '·'} ${String(x.site).padEnd(16)} ${String(x.chainName).padEnd(14)} ${x.status}`);
+  }
+  for (const e of r.errors) log(`  ${e.chain} 读取失败：${e.error}`);
 }
 
 async function buildRemotePlan(opts, pack, siteName, key, agentAddress = '') {
@@ -782,6 +881,9 @@ async function main() {
   if (cmd === 'board' || cmd === 'circuit') return cmdBoard(opts, positional);
   if (cmd === 'plan') return cmdPlan(opts, positional);
   if (cmd === 'estimate' || cmd === 'cost') return cmdEstimate(opts, positional);
+  if (cmd === 'inspect' || cmd === 'audit') return cmdInspect(opts, positional);
+  if (cmd === 'diff' || cmd === 'delta') return cmdDiff(opts, positional);
+  if (cmd === 'sites' || cmd === 'mysites') return cmdSites(opts, positional);
   if (cmd === 'circuits' || cmd === 'owned' || cmd === 'boards') return cmdCircuits(opts);
   if (cmd === 'bind' || cmd === 'activate') return cmdBind(opts);
   if (cmd === 'publish' || cmd === 'push') return cmdPublish(opts, positional);
