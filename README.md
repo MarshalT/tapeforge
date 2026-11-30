@@ -91,7 +91,7 @@ tapeforge doctor
 tapeforge doctor --json
 ```
 
-`ethers` 显示 OK 是核心依赖已就绪。`solc` 显示未安装是正常的，只有合约编译需要。`onchainos` 也是可选的，只有 `--agent` 签名需要。
+`ethers` 与 `esbuild` 显示 OK 是核心依赖已就绪（`esbuild` 用于打包压缩）。`solc` 显示未安装是正常的，只有合约编译需要。`onchainos` 也是可选的，只有 `--agent` 签名需要。
 
 ### 2. 查看钱包里的电路板
 

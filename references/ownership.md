@@ -39,30 +39,28 @@
 | 普通钱包 `--key` | 标准 CREATE | 部署钱包 | 部署钱包 |
 | 普通钱包 `--key --create2` | CREATE2 | CREATE2 工厂 | 工厂 |
 | Agent 钱包 `--agent` | CREATE2 | CREATE2 工厂 | 工厂 |
+| 任意方式 + `--owner …` | 同上 | 同上 | **由 `--owner` 注入构造参数，与 msg.sender 无关** |
 
 因此：
 
-- 想让 owner 是钱包：普通钱包标准 CREATE，或合约构造函数显式接收 `initialOwner`；
-- 想让 Agent 钱包控制合约：合约构造函数必须接收 `initialOwner`，部署时传 Agent 地址；
-- 不要直接用 `Ownable(msg.sender)` 配合 CREATE2，否则 owner 是工厂，Agent 钱包没有管理权限；
-- 当前 CLI 不做“部署后自动转移 owner”；需要转移时另行调用合约。
+- 推荐统一用 `--owner`：`wallet` = 签名钱包，`container` = 站点容器，`0x…` = 指定地址；CLI 把地址注入构造函数第 1 个参数；
+- 构造函数第一个参数必须是 `address`，`--constructor-args` 只给后面的参数；
+- 不要直接用 `Ownable(msg.sender)` 配合 CREATE2，否则 owner 是工厂，谁都调不了；
+- 当前 CLI 不做“部署后自动转移 owner”；需要转移时另行发 `transferOwnership`。
 
 ### 让项目合约权限跟容器走
 
 部署项目合约前必须问用户：owner 跟部署钱包，还是跟容器；不要默认。
 
-项目合约的 owner **不会自动**等于容器，必须在部署时或部署后单独设置：
-
-1. 部署时把 `initialOwner` 传成容器地址；或
-2. 当前 owner 调 `transferOwnership(container)`。
+用 `--owner container`（配 `--site` 或 `--container`）在部署时一次设好；事后 `transferOwnership(container)` 需要现任 owner 自己发，CLI 暂不代发。
 
 设置后：
 
 - owner = 容器地址，控制权跟 circuit NFT 走；NFT 转给谁，谁就能通过容器控制合约。
-- 控制不是直接调用合约，而是 circuit NFT 持有人调用容器的
-  `execute(address,uint256,bytes,uint8)`，由容器以 `msg.sender = 容器` 调用目标合约。
-- 本机实测 X Layer 容器 `execute` 需要附带 **至少 0.0013 OKB** 的 value（低于该值会报自定义错误）；管理操作前要确认余额。
-- 容器 `isValidSigner(当前持有人)` 为 true 时才能执行；当前 27.2.2 容器已实测支持 `execute`。
+- 控制不是直接调用合约，而是容器 owner 调容器的
+  `execute(address,uint256,bytes,uint8)`，由容器以 `msg.sender = 容器` 调用目标合约；CLI 用 `contract call --container/--site` 自动包这一层。
+- 本机实测 X Layer 容器 `EXEC_FEE()` = 0.0013 OKB/次（约 $0.11）；管理操作前要确认余额。
+- 容器 owner 不是当前钱包时 `execute` 会 revert；先用 `contract call --read --fn "owner()"` 核对。
 - 容器升级/失效会影响 owner 权限；重要管理权限建议保留可恢复路径。
 
 如果容器不支持 `execute` 或持有人无法通过容器调用，则不要把 owner 设为容器，否则合约管理权限会被锁死。

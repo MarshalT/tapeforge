@@ -19,7 +19,7 @@ const REQUIRE = BUNDLED ? null : createRequire(import.meta.url);
 const DEFAULT_RPC = 'https://rpc.xlayer.tech';
 const REQUIRED_NODE_MAJOR = 20;
 
-const CORE_DEPS = [{ name: 'ethers', label: 'ethers' }];
+const CORE_DEPS = [{ name: 'ethers', label: 'ethers' }, { name: 'esbuild', label: 'esbuild' }];
 const OPTIONAL_DEPS = [{ name: 'solc', label: 'solc' }];
 
 function argParser(argv) {
@@ -196,6 +196,7 @@ async function checkEnvironment({ checkRpc: shouldCheckRpc = true, rpcUrl = DEFA
   const npm = checkNpm();
   const deps = {
     ethers: checkDep('ethers'),
+    esbuild: checkDep('esbuild'),
     solc: checkDep('solc', true),
   };
   const agent = { onchainos: checkOnchainos() };
@@ -217,12 +218,13 @@ async function checkEnvironment({ checkRpc: shouldCheckRpc = true, rpcUrl = DEFA
   const actions = [];
   if (!node.ok) actions.push('安装 Node.js 20+，再重新运行');
   if (node.ok && !npm.ok) actions.push('修复 npm 后重新运行');
-  if (node.ok && !deps.ethers.ok) actions.push('运行 tapeforge setup（自动安装 ethers）');
+  if (node.ok && !deps.ethers.ok) actions.push('运行 tapeforge setup（自动安装 ethers / esbuild）');
+  if (node.ok && !deps.esbuild.ok) actions.push('运行 tapeforge setup（自动安装 esbuild，打包压缩需要）');
   if (!deps.solc.ok) actions.push(BUNDLED
     ? '合约编译请用项目自己的 Hardhat/Foundry，或使用完整版 CLI'
     : '需要合约编译时运行 tapeforge setup --with-contract');
 
-  const ok = node.ok && npm.ok && deps.ethers.ok;
+  const ok = node.ok && npm.ok && deps.ethers.ok && deps.esbuild.ok;
   return {
     ok,
     coreReady: ok,
@@ -285,6 +287,7 @@ export function formatDoctor(result) {
   lines.push(line('Node', result.node.version || '未找到', result.node.ok ? 'OK' : `需要 ${result.node.required}`));
   lines.push(line('npm', result.npm.version || '未找到', result.npm.ok ? 'OK' : '不可用'));
   lines.push(line('ethers', result.deps.ethers.version || '未安装', result.deps.ethers.ok ? 'OK' : '核心依赖缺失'));
+  lines.push(line('esbuild', result.deps.esbuild.version || '未安装', result.deps.esbuild.ok ? 'OK' : '核心依赖缺失'));
   lines.push(line('solc', result.deps.solc.version || '未安装', result.deps.solc.ok ? 'OK' : '可选'));
   lines.push(line('onchainos', result.agent.onchainos.found ? `${result.agent.onchainos.version} ${result.agent.onchainos.path}` : '未安装', result.agent.onchainos.found ? 'OK' : '可选，仅 --agent 需要'));
   if (result.rpc.skipped) lines.push(line('RPC', result.rpc.url, '跳过'));

@@ -5,11 +5,36 @@
 - **网站**：属于 circuit NFT 的 ERC-6551 容器，所有权跟 NFT 走；用 `board / bind / deploy`。
 - **项目合约**：项目自己的 Solidity 合约，例如代币、积分、NFT、业务逻辑；用 `contract compile / contract deploy` 编译部署。
 
-本 Skill 的 CLI 现在支持项目合约的编译和部署，且同时兼容：
+本 Skill 的 CLI 现在支持项目合约的编译、部署和调用，且同时兼容：
 
 - 普通私钥钱包：标准 `CREATE`；
 - 普通私钥钱包：可选 `--create2`；
-- Agent 钱包：默认走 `CREATE2`（Arachnid 确定性部署代理）。
+- Agent 钱包：默认走 `CREATE2`（Arachnid 确定性部署代理）；
+- **owner 归属二选一（推荐）**：`--owner wallet`（签名钱包）或 `--owner container`（站点容器），也可 `--owner 0x…`。
+
+## 选 owner：先问用户，再用 --owner
+
+`--owner` 会把地址注入构造函数的**第 1 个参数**，所以：
+
+- 合约构造函数第一个参数必须是 `address`（否则 CLI 直接报错）；
+- `--constructor-args` 从此只给 owner 之后的参数；
+- 不给 `--owner` 时是旧行为，参数原样传、不注入，此时 CREATE2 若遇 `Ownable(msg.sender)` 会锁死。
+
+| 写法 | owner | 管理调用 |
+|---|---|---|
+| `--owner wallet` | 签名钱包（`--agent` 的 Agent 钱包 / `--key` 的 EOA） | 钱包直接调 |
+| `--owner container` | 站点容器（由 `--site` 或 `--container` 解析） | 必须经容器 `execute`，`contract call --container/--site` |
+| `--owner 0x…` | 指定地址（多签/时间锁） | 由该地址控制方调 |
+
+```bash
+# 只读预览：owner 地址 + 预测地址
+tapeforge contract deploy --artifact ./p/.tapepack/contracts/MyToken.json \
+  --agent --owner wallet --constructor-args '["1000"]' --dry-run
+tapeforge contract deploy --artifact ./p/.tapepack/contracts/MyToken.json \
+  --agent --owner container --site 27.2.2 --constructor-args '["1000"]' --dry-run
+```
+
+容器模式下 owner 是合约地址，部署钱包不是 owner；没有 `contract call` 就调不动 `onlyOwner`。
 
 ## 编译
 
@@ -161,7 +186,7 @@ contract MyToken is Ownable {
 - Agent 钱包不是 owner；
 - 后续 `onlyOwner` 方法 Agent 钱包调不了。
 
-推荐写法：构造函数显式接收 owner。
+推荐写法：构造函数显式接收 owner，部署时用 `--owner` 注入。
 
 ```solidity
 contract MyToken is Ownable {
@@ -169,42 +194,51 @@ contract MyToken is Ownable {
 }
 ```
 
-部署时把 Agent 钱包地址作为 `initialOwner`：
+```bash
+tapeforge contract deploy \
+  --artifact .tapepack/contracts/MyToken.json \
+  --agent --owner wallet --salt my-token-v1 \
+  --yes
+```
+
+这样 owner 与 `msg.sender` 彻底解耦：不管走 CREATE 还是 CREATE2 工厂，owner 都是传入的钱包地址。CLI 部署完成后会读 `owner()`，与期望 owner 不一致就打印警告。
+
+### 如果合约已经写成 `Ownable(msg.sender)` 怎么办
+
+四个可选方案：
+
+1. **改合约**：构造函数接收 `initialOwner`，重新部署（推荐）；
+2. **用 `--owner` 配显式 owner 参数**：需要合约构造函数本身支持该参数，否则无从注入；
+3. **改用普通钱包标准 CREATE**：`--key` 不带 `--create2`，owner 就是部署钱包；
+4. **部署后转移**：现任 owner 调 `transferOwnership(...)`；CLI 暂无 `transfer-owner` 子命令，需自行发交易。
+
+### owner 设为容器，让权限跟 circuit NFT
+
+用 `--owner container` 一次性完成，不需要手工拼构造参数：
 
 ```bash
 tapeforge contract deploy \
   --artifact .tapepack/contracts/MyToken.json \
-  --agent \
-  --constructor-args '["0x<Agent钱包地址>"]' \
-  --salt my-token-v1 \
-  --yes
+  --agent --owner container --site 27.2.2 \
+  --constructor-args '["1000"]' \
+  --dry-run
 ```
 
-CLI 部署完成后会读 `owner()`：
+之后只有容器能调用 `onlyOwner`；控制路径是容器 owner 调容器
+`execute(address to,uint256 value,bytes data,uint8 operation)`，容器再以 `msg.sender = 容器` 调目标合约。CLI 已支持：
 
-- owner 是工厂 → 打印警告；
-- owner 不是当前钱包 → 打印警告；
-- 没有 `owner()` → 显示“无 owner() 或读取失败”。
+```bash
+# 只读查看
+tapeforge contract call --abi ./p/.tapepack/contracts/MyToken.json \
+  --address 0x<合约> --fn "owner()" --read
+# 经容器调用（先读 EXEC_FEE，再包 execute）
+tapeforge contract call --abi ./p/.tapepack/contracts/MyToken.json \
+  --address 0x<合约> --fn "setCap(uint256)" --args '[2000]' \
+  --agent --container 0x<容器> --dry-run
+```
 
-### 如果合约已经写成 `Ownable(msg.sender)` 怎么办
+本机实测 X Layer 站点容器 `EXEC_FEE()` = `1300000000000000` wei，即 **0.0013 OKB/次**（约 $0.11 / ¥0.73）。容器 owner 不是当前钱包时 `execute` 会 revert，可先用 `--read owner()` 核对。若容器不支持 `execute`，不要把 owner 设为容器，否则权限会被锁死。
 
-三个可选方案：
-
-1. **改合约**：构造函数接收 `initialOwner`，重新部署（推荐）；
-2. **部署后转移**：工厂/部署者调用 `transferOwnership(agent)`；当前 CLI 不自动做，需要额外调用；
-3. **改用普通钱包标准 CREATE**：`--key` 不带 `--create2`，owner 就是部署钱包。
-
-### owner 设为容器，让权限跟 circuit NFT
-
-项目合约的 owner 可以显式设为容器地址：
-
-- 部署时 `--constructor-args '["0x<容器地址>"]'`；或
-- 当前 owner 调 `transferOwnership(0x<容器地址>)`。
-
-之后只有容器能调用 `onlyOwner`；控制路径是 circuit NFT 持有人调用容器的
-`execute(address,uint256,bytes,uint8)`，容器再以 `msg.sender = 容器` 调目标合约。
-
-本机实测 X Layer 容器 `execute` 需要附带 **至少 0.0013 OKB** 的 value；低于该值会 revert。当前 27.2.2 容器支持 `execute`，`isValidSigner(Agent)` 为 true。若容器不支持 `execute`，不要把 owner 设为容器，否则权限会被锁死。
 
 ## 大合约 / 命令行长度
 
@@ -234,19 +268,21 @@ onchainos wallet contract-call --to <factory> --input-data <hex>
 # 1) 编译
 tapeforge contract compile ./my-project --contract MyToken
 
-# 2) 只读演练
+# 2) 只读演练（owner 跟签名钱包）
 tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/MyToken.json \
-  --agent --salt my-token-v1 \
-  --constructor-args '["0x<Agent钱包地址>"]' \
+  --agent --owner wallet --salt my-token-v1 \
   --dry-run
 
 # 3) 确认费用后真实部署（付费操作）
 tapeforge contract deploy \
   --artifact ./my-project/.tapepack/contracts/MyToken.json \
-  --agent --salt my-token-v1 \
-  --constructor-args '["0x<Agent钱包地址>"]' \
+  --agent --owner wallet --salt my-token-v1 \
   --yes
+
+# 3.5) 需要时读取合约状态
+tapeforge contract call --artifact ./my-project/.tapepack/contracts/MyToken.json \
+  --address 0x<合约> --fn "owner()" --read
 
 # 4) 把合约地址写进前端配置
 #    index.html / app.js 里填 MyToken 地址和 chainId 196
@@ -260,9 +296,10 @@ tapeforge deploy ./my-project/site --site 27.2.2 --agent --yes
 `mint / tapeout / open / bind / 合约部署` 都是付费链上操作。按用户长期要求：
 
 - 部署项目合约前，先问用户 owner 跟部署钱包还是跟容器：
-  - 跟部署钱包：`initialOwner = 部署钱包`；Agent 钱包 gas 由 Gas Station 代付，用户不付 gas；
-  - 跟容器：`initialOwner = 容器地址`；权限跟 circuit NFT，管理经容器 `execute`，至少 `0.0013 OKB`/次。
-- 先跑 `--dry-run`，列出费用/地址/步骤；
+  - 跟部署钱包：`--owner wallet`；Agent 钱包 gas 由 Gas Station 代付，用户不付 gas；
+  - 跟容器：`--owner container`；权限跟 circuit NFT，管理经容器 `execute`，`0.0013 OKB`/次（实测）；
+  - 或 `--owner 0x…` 指定多签/时间锁地址。
+- 先跑 `--dry-run`，列出 owner 地址、预测地址、费用/步骤；
 - 等用户明确确认；
 - 再加 `--yes` 执行；
 - 不要自动连续 mint 或自动部署。

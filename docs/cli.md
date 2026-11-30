@@ -25,7 +25,7 @@ node bootstrap.mjs --json --no-rpc
 ./scripts/tapeforge setup --with-contract
 ```
 
-`bootstrap.mjs` 只使用 Node 内置模块，可以在依赖缺失时先运行。默认只装核心依赖 `ethers`；`solc` 是可选依赖，只有 `--with-contract` 或合约编译时才安装。
+`bootstrap.mjs` 只使用 Node 内置模块，可以在依赖缺失时先运行。默认只装核心依赖 `ethers` 与 `esbuild`（打包压缩需要）；`solc` 是可选依赖，只有 `--with-contract` 或合约编译时才安装。
 
 也可以把 CLI 链接成全局命令（先装核心依赖）：
 
