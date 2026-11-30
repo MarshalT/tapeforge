@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.tapepack/
+test/
+docs/
+build-binary.mjs
+*.bak
+*.log

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.tapepack/
+*.log
+.DS_Store
+*.bak

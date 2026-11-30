@@ -1,0 +1,52 @@
+{
+  "name": "tapeforge",
+  "version": "1.0.0",
+  "description": "TapeForge / TapePack CLI：压缩静态站点并发布到 X Layer，支持本地私钥或 OnchainOS Agent 钱包",
+  "type": "module",
+  "bin": {
+    "tapeforge": "./cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "bootstrap.mjs",
+    "lib",
+    "vendor",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ethers": "^6.16.0"
+  },
+  "optionalDependencies": {
+    "solc": "^0.8.39"
+  },
+  "scripts": {
+    "doctor": "node bootstrap.mjs",
+    "pack": "node cli.mjs pack",
+    "plan": "node cli.mjs plan",
+    "publish": "node cli.mjs publish",
+    "deploy": "node cli.mjs deploy",
+    "board": "node cli.mjs board",
+    "bind": "node cli.mjs bind",
+    "contract": "node cli.mjs contract",
+    "build:binary": "node build-binary.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MarshalT/tapeforge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MarshalT/tapeforge/issues"
+  },
+  "homepage": "https://github.com/MarshalT/tapeforge#readme",
+  "keywords": [
+    "tapeforge",
+    "tapepack",
+    "xlayer",
+    "static-site",
+    "cli"
+  ]
+}

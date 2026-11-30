@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的 TapePack 站点</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 0%, #17224a, #080c18 70%);
+    color: #e8ecff; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: min(680px, calc(100vw - 40px)); padding: 56px 44px; border: 1px solid #2a355c;
+    border-radius: 24px; background: linear-gradient(145deg, #141c35, #0d1326);
+    box-shadow: 0 30px 90px #0009; }
+  h1 { margin: 0 0 14px; font-size: clamp(26px, 5vw, 40px); letter-spacing: -.02em; }
+  p { margin: 0 0 14px; line-height: 1.75; color: #aab6dd; }
+  .tag { display: inline-block; margin-bottom: 18px; padding: 6px 12px; border-radius: 999px;
+    background: #1d2b52; color: #7ee7c1; font-size: 13px; letter-spacing: .08em; }
+  code { padding: 2px 7px; border-radius: 6px; background: #080c18; color: #ffd479; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tag">ONCHAIN STATIC SITE</div>
+  <h1>我的 TapePack 站点</h1>
+  <p>这个页面会被 <code>tapepack deploy</code> 打包成链上文件，写入 TapeOut 电路 NFT 的 ERC-6551 容器。</p>
+  <p>把这段 HTML 换成你的内容即可；建议只用内联 CSS，避免额外请求。</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="${TAPEPACK_CLI:-$SCRIPT_DIR/..}"
+if [[ ! -f "$ROOT/cli.mjs" ]]; then
+  echo "找不到内置 TapePack CLI：$ROOT/cli.mjs；可用 TAPEPACK_CLI 覆盖路径" >&2
+  exit 1
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "需要 Node.js >=20；安装后重新运行：https://nodejs.org/" >&2
+  exit 2
+fi
+# 首次运行只补核心依赖（ethers）；合约编译再执行 doctor --fix --with-contract。
+node "$ROOT/bootstrap.mjs" --ensure --quiet --no-rpc
+exec node "$ROOT/cli.mjs" "$@"
