@@ -269,6 +269,28 @@ foundryup
 
 **大合约限制**：Agent 钱包通过 `onchainos wallet contract-call --input-data` 传 calldata，受操作系统命令行长度限制。Windows 约 32K 字符，macOS 约 1MB；CLI 在 Windows 上对 Agent CREATE2 设了 26K 字符的安全阈值。超过阈值请改用普通钱包部署，或把合约拆小。普通钱包不受这个命令行限制。
 
+**调用已部署合约**：
+
+```bash
+# 只读（eth_call，不发交易、不花钱）
+node cli.mjs contract call --abi ./p/.tapepack/contracts/MyToken.json \
+  --address 0x合约 --fn "balanceOf(address)" --args '["0x持有者"]' --read
+
+# 钱包直调（owner 是钱包时）
+node cli.mjs contract call --artifact ./p/.tapepack/contracts/MyToken.json \
+  --address 0x合约 --fn "setCap(uint256)" --args '[1000]' --agent --dry-run
+
+# 经容器调用（owner 是容器时）
+node cli.mjs contract call --artifact ./p/.tapepack/contracts/MyToken.json \
+  --address 0x合约 --fn "setCap(uint256)" --args '[1000]' --agent --container 0x容器 --dry-run
+```
+
+- `--read` 直接 `eth_call`，不需要私钥，也不检查 owner；
+- 不给 `--container`/`--site` 时，交易从钱包直接打到合约（适合 owner=钱包）；
+- 给 `--container` 或 `--site` 时，CLI 读容器 `EXEC_FEE()`，把调用包成 `execute(合约, 0, calldata, 0)` 发给容器，value 就是执行费。实测 X Layer 站点容器的 `EXEC_FEE` 是 `0.0013 OKB`/次；
+- `--dry-run` 打印模式、目标、执行费、data 长度和 gas 估算，不发交易；`--yes` 才广播。
+
+
 ### 6. 先演练，不发送
 
 ```bash

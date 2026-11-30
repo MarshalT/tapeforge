@@ -232,7 +232,7 @@ sites       只读按钱包地址反查持有的站点
 circuits    扫描当前钱包持有的电路 NFT
 board       没有电路板时 mint / tapeout / open
 bind        激活站点域名
-contract    合约编译 / 部署（需要 solc）
+contract    合约编译 / 部署 / 调用（owner 可选钱包或站点容器）
 ```
 
 更详细的参数和示例见 [docs/cli.md](docs/cli.md)。源码模式的命令写的是 `node cli.mjs ...`，通过 npm 安装后把 `node cli.mjs` 换成 `tapeforge` 即可。

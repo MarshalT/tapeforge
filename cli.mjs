@@ -15,7 +15,7 @@ import { inspectSite, diffSite } from './lib/upstream/chain-read.mjs';
 import { listSites } from './lib/upstream/deploy-run.mjs';
 import { createBoard } from './lib/board.mjs';
 import { normalizeChain, scanOwnedCircuits } from './lib/circuits.mjs';
-import { compileContract, deployContract, DEFAULT_CREATE2_FACTORY } from './lib/contract.mjs';
+import { compileContract, deployContract, callContract, DEFAULT_CREATE2_FACTORY } from './lib/contract.mjs';
 import { formatDoctor, runDoctor } from './bootstrap.mjs';
 import {
   CHAIN,
@@ -38,9 +38,9 @@ import {
 const BOOL_FLAGS = new Set([
   'no-prune', 'force-prune', 'no-fallback', 'cleanup', 'dry-run', 'yes',
   'json', 'quiet', 'help', 'no-resume', 'agent', 'create2', 'no-cache',
-  'fix', 'with-contract', 'no-rpc', 'incremental', 'full', 'fresh',
+  'fix', 'with-contract', 'no-rpc', 'incremental', 'full', 'fresh', 'read',
 ]);
-const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain', 'owner', 'container']);
+const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain', 'owner', 'container', 'fn', 'args', 'abi']);
 
 // 单文件二进制里用实际 exe 名，源码/包装脚本模式统一用 tapeforge。
 const BUNDLED = typeof __TAPEFORGE_BUNDLED__ !== 'undefined'
@@ -120,6 +120,10 @@ function usage() {
   ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --agent [--constructor-args '["0x..."]'] [--salt my-salt] [--yes]
   ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --agent --owner wallet [--dry-run]
   ${PROG} contract deploy --artifact .tapepack/contracts/MyToken.json --agent --owner container --site 275.2.265 [--dry-run]
+  ${PROG} contract call --abi .tapepack/contracts/MyToken.json --address 0x... --fn "balanceOf(address)" --args '["0x..."]' --read
+  ${PROG} contract call --artifact .tapepack/contracts/MyToken.json --address 0x... --fn "setCap(uint256)" --args '[1000]' --agent --dry-run
+  ${PROG} contract call --artifact .tapepack/contracts/MyToken.json --address 0x... --fn "setCap(uint256)" --args '[1000]' --agent --container 0x... [--yes]
+  说明：--read 只做 eth_call，不发交易；带 --container 或 --site 自动包成容器 execute 并支付 EXEC_FEE，不带则钱包直调。
   说明：普通钱包默认标准 CREATE；--agent 默认走 CREATE2（Arachnid 工厂 0x4e59...），也可 --key ... --create2 手动走 CREATE2。
         编译会优先用项目自己的 Hardhat/Foundry；都没有时用内置 solc 0.8.39。安装指导见技能 references/contracts.md。
         --owner wallet 表示合约 owner 是签名钱包；--owner container 表示 owner 是站点容器（需 --site 或 --container）。
@@ -869,7 +873,72 @@ async function cmdContract(opts, positional) {
     return;
   }
 
-  throw new Error('未知 contract 子命令；可选 compile / deploy');
+  if (sub === 'call') {
+    if (opts.agent && opts.key) throw new Error('--agent 和 --key 只能选一个');
+    const dryRun = Boolean(opts['dry-run']);
+    const readOnly = Boolean(opts.read);
+    let key = null;
+    if (!readOnly) {
+      if (!opts.agent && opts.key) key = readKey(opts.key);
+      if (!dryRun && !opts.agent && !key) throw new Error('contract call 需要 --agent 或 --key');
+      if (!dryRun && !opts.yes) {
+        const ok = await confirm('将发送合约调用交易（会消耗 gas/OKB），继续？[y/N] ', opts);
+        if (!ok) throw new Error('已取消');
+      }
+    }
+    if (!opts.address) throw new Error('contract call 需要 --address <合约地址>');
+    if (!opts.fn) throw new Error('contract call 需要 --fn，例如 "setCap(uint256)"');
+    let callArgs = [];
+    if (opts.args) {
+      try {
+        callArgs = JSON.parse(String(opts.args));
+      } catch {
+        throw new Error('--args 必须是 JSON 数组，例如 \'[1000]\'');
+      }
+      if (!Array.isArray(callArgs)) throw new Error('--args 必须是 JSON 数组');
+    }
+    let container = opts.container || '';
+    if (!container && opts.site) container = (await inspectSite(opts.site)).container;
+    const result = await callContract({
+      abiPath: opts.abi || opts.artifact,
+      address: opts.address,
+      fn: opts.fn,
+      args: callArgs,
+      value: opts.value || '0',
+      agent: Boolean(opts.agent),
+      key,
+      container,
+      rpcUrl: opts.rpc || null,
+      dryRun,
+      read: readOnly,
+      onLog: (line) => { if (!opts.quiet) log(line); },
+    });
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    if (result.mode === 'read') {
+      log(`函数      ${result.fn}`);
+      log(`结果      ${Array.isArray(result.result) ? (result.result.length ? result.result.join(', ') : '(空)') : result.result}`);
+      return;
+    }
+    log(`模式      ${result.mode === 'container' ? '经容器 execute' : '钱包直调'}`);
+    log(`合约      ${result.contract}`);
+    log(`函数      ${result.fn}`);
+    if (result.container) log(`容器      ${result.container}`);
+    log(`发送者    ${result.sender || '(dry-run 未指定)'}`);
+    if (result.container) log(`执行费    ${formatEther(BigInt(result.execFeeWei || 0))} OKB（容器 EXEC_FEE）`);
+    log(`data      ${result.dataChars} chars`);
+    if (result.dryRun) {
+      log(`gas 估算  ${result.gasEstimate || result.gasEstimateError || '-'}`);
+      log('dry-run：没有发送交易。');
+      return;
+    }
+    log(`交易      ${result.txHash}`);
+    log(`gasUsed   ${result.gasUsed}`);
+  }
+
+  throw new Error('未知 contract 子命令；可选 compile / deploy / call');
 }
 
 async function cmdDoctor(opts, command = 'doctor') {
