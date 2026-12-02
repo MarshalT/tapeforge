@@ -32,6 +32,7 @@
     "deploy": "node cli.mjs deploy",
     "board": "node cli.mjs board",
     "bind": "node cli.mjs bind",
+    "domain": "node cli.mjs domain",
     "contract": "node cli.mjs contract",
     "build:binary": "node build-binary.mjs",
     "test": "node --test test/*.test.mjs"

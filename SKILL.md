@@ -235,6 +235,11 @@ tapeforge board --agent --state ./board-state.json --yes
 # 3) 激活链上名字：新容器 open 后还必须 bind，否则网关只显示“未开通”
 tapeforge bind --site 27.2.2 --months 1 --agent --yes
 
+# 3.5) 可选：绑定自有域名（先 dry-run，确认后再 --yes）
+tapeforge domain bind app.example.com --site 27.2.2 --months 12 --dry-run
+tapeforge domain bind app.example.com --site 27.2.2 --months 12 --agent --yes
+tapeforge domain check app.example.com --site 27.2.2
+
 # 4) 用输出里的 site 发布
 tapeforge deploy ./site --site 27.2.2 --agent --yes
 ```
@@ -406,12 +411,13 @@ open "https://<token>-2-<cpu>.tapekit.org/"
 
 - **发布预检**：建站请求先做本地站点；任何 `publish` / `deploy` 前必须跑 `tapeforge circuits --chain xlayer --agent --json`，确认钱包已登录且持有目标电路板。`total=0` 时停止，不自动 `board` / mint，先问用户购买/受让还是新建。
 - **所有权**：`cpu.ownerOf(tokenId)` 是控制钱包；容器地址是 `opener.accountOf(cpu, tokenId)`。转卖/转出 NFT，网站、容器、剩余开通时间一起走；原持有人默认失去编辑权。详见 `references/ownership.md`。
+- **自有域名**：`domain bind <域名> --site <站点>` 与 `bind` 共用 `DomainBinding`，只产生 Gas；还需 DNS 加 `TXT _tapeout.<域名> = 容器地址` 和 `CNAME <域名> = xlayer-origin.hashport.org`。根域名不能 CNAME。`domain check` 校验链上、TXT、CNAME 和响应头；`domain list` 默认扫最近 100 万块，`--full` 全量。
 - **激活**：`open` 只开通容器，不等于域名可用。新站还要持有人调用 `DomainBinding.bind("名字.tape", 容器, 月数)`；X Layer 当前 `monthlyFee` 为 0 也必须调用一次，否则网关显示“This on-chain name is not activated”。
 - **编辑权**：`SiteRegistry` 是 `onlyEditor`；持有人或持有人通过 `setOperator` 临时授权的人可写。挂单期间不能编辑，需先下架。
 - **费用**：CLI 不收服务费；链上 mint/tapeout/open 费用付给协议。`--agent` 的 Gas Station 只代付 gas，不代付 open 等 value。
 - **大站**：硬限制 5000 文件 / 64MB；20MB 整站约 858 笔交易，不适合当普通网页首发。详见 `references/limits.md`。
 - **项目合约所有权**：必须用 `--owner` 显式选，`wallet`（签名钱包）/ `container`（站点容器）/ `0x…`（指定地址）；owner 由 CLI 注入构造函数第 1 个参数，所以构造函数第一个参数必须是 `address`，`--constructor-args` 只给后面的参数。构造函数首参是 `address` 时漏写 `--owner` 会直接报错（dry-run 也过不了），不会退化成 CREATE2 工厂当 owner。owner=容器时，管理调用必须经 `contract call --container/--site` 包成容器 `execute`，本机实测 X Layer 每次 `0.0013 OKB`。详见 `references/contracts.md` 和 `references/ownership.md`。
-- **付费确认**：`mint / tapeout / open / bind / 合约部署` 都是付费链上操作。先 `--dry-run` 列费用/地址，等用户明确确认后再加 `--yes`；不要自动连续 mint 或自动部署。
+- **付费确认**：`mint / tapeout / open / bind / domain bind/unbind / 合约部署` 都是付费链上操作。先 `--dry-run` 列费用/地址，等用户明确确认后再加 `--yes`；不要自动连续 mint 或自动部署。
 - **赞赏询问**：发布成功且验收通过后，可询问一次是否赞赏作者；自愿、不自动转账、不作为发布条件。地址见“发布完成后的可选赞赏询问”。
 
 ## 资源

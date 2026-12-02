@@ -101,6 +101,30 @@ node cli.mjs bind --site 27.2.2 --months 1 --agent --yes
 
 X Layer 当前 `monthlyFee` 为 0，但仍需调用 `DomainBinding.bind` 一次；否则网关会显示 “This on-chain name is not activated”。
 
+### 绑定自有域名（可选）
+
+链上名字之外，还可以把自有域名绑到同一个容器。`domain` 子命令和 `bind` 共用 `DomainBinding`：
+
+```bash
+node cli.mjs domain list --site 275.2.265 [--full] [--no-cache] [--json]
+node cli.mjs domain check app.example.com --site 275.2.265
+node cli.mjs domain bind app.example.com --site 275.2.265 --months 12 --dry-run
+node cli.mjs domain bind app.example.com --site 275.2.265 --months 12 --agent --yes
+node cli.mjs domain renew app.example.com --site 275.2.265 --months 12 --agent --yes
+node cli.mjs domain unbind app.example.com --site 275.2.265 --agent --yes
+```
+
+绑定前会读链上 `monthlyFee`、容器 `isContainerLive` 和到期时间；`value = months × monthlyFee`。绑定本身只产生 Gas。绑完还要在 DNS 加两条记录：
+
+```text
+TXT    _tapeout.<域名>  = 容器地址
+CNAME  <域名>           = xlayer-origin.hashport.org
+```
+
+根域名不能直接 CNAME，请用子域名或 ALIAS/ANAME；记录先保持「仅 DNS / 灰云」。`domain check` 会同时查链上 `isLive`、TXT、CNAME 和响应头 `x-tapeout-container`，任一未就绪返回码为 3。
+
+`domain list` 扫 `Bound` 日志并按容器过滤：默认扫最近 100 万块，`--full` 从 `bindingBlock` 全量扫；结果缓存在 `~/.tapepack/domain-bindings-196-<容器>.json`，之后只扫新增块。
+
 ### 1. 只压缩，不发布
 
 ```bash
@@ -446,6 +470,7 @@ build-binary.mjs  # 单文件二进制构建脚本
 `lib/board.mjs`     # 建板：mint / tapeout / open / 最低价选处理器
 `lib/chain.mjs`     # X Layer 读取、计划生成、私钥发送、Agent 发送、进度
 `lib/contract.mjs`  # Solidity 编译、CREATE / CREATE2 部署、owner 检查
+`lib/domain.mjs`    # 自有域名绑定、Bound 日志扫描、DNS/响应头校验
 package.json        # bin: tapeforge；依赖 ethers + esbuild + sharp
 ```
 

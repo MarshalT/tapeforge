@@ -13,6 +13,10 @@ Skill 包装：macOS `scripts/tapeforge`，Windows `scripts/tapeforge.ps1` / `sc
 | `board` | 没有电路板时：mint → tapeout → open | 是 |
 | `circuits` | 扫描地址在指定链上持有的全部电路 NFT | 否 |
 | `bind --site <站点> --months <n>` | 激活链上名字（DomainBinding.bind） | 是 |
+| `domain list --site <站点>` | 只读列出容器绑定的自有域名（Bound 日志扫描 + 缓存） | 否 |
+| `domain check <域名> --site <站点>` | 只读检查链上绑定、TXT、CNAME、响应头 | 否 |
+| `domain bind/renew <域名> --site <站点> --months <n>` | 绑定/续期自有域名（DomainBinding.bind） | 是 |
+| `domain unbind <域名> --site <站点>` | 解绑自有域名（DomainBinding.unbind） | 是 |
 | `plan <产物目录> --site <站点>` | 只读读取链上现状并生成计划 | 否 |
 | `estimate <目录>` | 只读估算三链（bnb/xlayer/base）上链费用 | 否 |
 | `inspect <站点\\|容器>` | 只读盘点链上文件、字节、分片、SHA、重写 gas | 否 |
@@ -72,6 +76,14 @@ node bootstrap.mjs --ensure --quiet
 - `--site <站点>`：要激活的站点名。
 - `--months <n>`：1–120；value = `n × monthlyFee`。X Layer 当前 `monthlyFee` 为 0，也要调用一次。
 - 只有电路 NFT 持有人能 bind；容器未 open 时先 `board --token`。
+
+## domain 专用参数
+
+- `domain list --site <站点>`：扫 `Bound` 日志，按 `topics[2]`（容器）过滤；默认最近 100 万块，`--full` 从 `bindingBlock` 全量扫；`--no-cache` 强制重扫；结果缓存 `~/.tapepack/domain-bindings-196-<容器>.json`。
+- `domain check <域名> --site <站点>`：读链上 `isLive` / `paidUntil`，再用 DNS-over-HTTPS 查 `_tapeout.<域名>` TXT 与 CNAME，最后 `HEAD https://<域名>/` 校验 `x-tapeout-container`；未全就绪退出码 3。
+- `domain bind <域名> --site <站点> --months <n>`：`n` 1–120；默认必须显式 `--dry-run` 或 `--yes`；`value = n × monthlyFee`。容器必须在 DomainBinding 里 live。
+- DNS 固定两条：`TXT _tapeout.<域名> = 容器地址`，`CNAME <域名> = xlayer-origin.hashport.org`；根域名不能 CNAME，用子域名或 ALIAS/ANAME。
+- 域名与站点名共用同一个 `DomainBinding` 合约；`domain` 只处理含字母的自有域名，`275.2.265` 这类站点名会被过滤掉。
 
 ## circuits 专用参数
 

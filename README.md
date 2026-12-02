@@ -217,6 +217,31 @@ tapeforge board --agent --state ./.tapepack-board.json --yes
 tapeforge bind --site 27.2.2 --months 1 --agent --yes
 ```
 
+### 9. 绑定自有域名（可选）
+
+链上名字（如 `275.2.265`）可以直接用 `https://275-2-265.tapekit.org/`。想用自己的域名时，把它绑到同一个容器：
+
+```bash
+tapeforge domain bind app.example.com --site 275.2.265 --months 12 --dry-run
+tapeforge domain bind app.example.com --site 275.2.265 --months 12 --agent --yes
+tapeforge domain check app.example.com --site 275.2.265
+```
+
+绑定用的是同一个 `DomainBinding` 合约，只产生 Gas。域名还需要在 DNS 服务商加两条记录：
+
+```text
+TXT    _tapeout.app.example.com  = 容器地址（domain bind 的输出里有）
+CNAME  app.example.com           = xlayer-origin.hashport.org
+```
+
+根域名（`example.com`）不能直接 CNAME，请用子域名，或改用支持 ALIAS/ANAME 的解析商；两条记录先保持「仅 DNS / 灰云」。DNS 生效后网关接入并签发 HTTPS，通常几分钟。
+
+```bash
+tapeforge domain list --site 275.2.265      # 列出容器已绑定的自有域名（默认最近 100 万块，--full 全量）
+tapeforge domain renew app.example.com --site 275.2.265 --months 12 --agent --yes
+tapeforge domain unbind app.example.com --site 275.2.265 --agent --yes
+```
+
 ## 命令一览
 
 ```text
@@ -232,6 +257,7 @@ sites       只读按钱包地址反查持有的站点
 circuits    扫描当前钱包持有的电路 NFT
 board       没有电路板时 mint / tapeout / open
 bind        激活站点域名
+domain      绑定 / 查询 / 解绑自有域名
 contract    合约编译 / 部署 / 调用（owner 可选钱包或站点容器）
 ```
 
@@ -265,7 +291,7 @@ build-binary.mjs         单文件二进制构建脚本
 
 ## 安全说明
 
-- 涉及 value 的链上操作（`board`、`bind`、合约部署）先 `--dry-run`，确认费用和地址后再 `--yes`。
+- 涉及 value 的链上操作（`board`、`bind`、`domain bind/unbind`、合约部署）先 `--dry-run`，确认费用和地址后再 `--yes`。
 - `publish` 前先跑 `plan` 检查持有人、`opened`、`canEdit` 和交易笔数。
 - 私钥只从环境变量或文件读取，CLI 不接受命令行明文私钥。
 - 不要把私钥、助记词或 API Key 提交到仓库。

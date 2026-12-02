@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { Contract, formatEther, Interface, JsonRpcProvider, Wallet } from 'ethers';
+import { Contract, formatEther, getAddress, Interface, JsonRpcProvider, Wallet } from 'ethers';
 import { packSite, loadPack } from './lib/pack.mjs';
 import { fetchChainBase } from './lib/base.mjs';
 import { readSite } from './lib/upstream/pack.mjs';
@@ -16,6 +16,7 @@ import { listSites } from './lib/upstream/deploy-run.mjs';
 import { createBoard } from './lib/board.mjs';
 import { normalizeChain, scanOwnedCircuits } from './lib/circuits.mjs';
 import { compileContract, deployContract, callContract, DEFAULT_CREATE2_FACTORY } from './lib/contract.mjs';
+import { checkDomainDns, dnsRecords, DOMAIN_IFACE, formatDomainRow, normalizeDomain, readDomainState, scanDomainBindings } from './lib/domain.mjs';
 import { formatDoctor, runDoctor } from './bootstrap.mjs';
 import {
   CHAIN,
@@ -39,8 +40,9 @@ const BOOL_FLAGS = new Set([
   'no-prune', 'force-prune', 'no-fallback', 'cleanup', 'dry-run', 'yes',
   'json', 'quiet', 'help', 'no-resume', 'agent', 'create2', 'no-cache',
   'fix', 'with-contract', 'no-rpc', 'incremental', 'full', 'fresh', 'read',
+  'refresh',
 ]);
-const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain', 'owner', 'container', 'fn', 'args', 'abi']);
+const VALUE_FLAGS = new Set(['site', 'out', 'key', 'rpc', 'preset', 'gas-price', 'chunk-size', 'keep', 'address', 'progress', 'processor', 'cpu', 'token', 'state', 'months', 'artifact', 'contract', 'framework', 'sol', 'constructor-args', 'value', 'salt', 'factory', 'chain', 'owner', 'container', 'fn', 'args', 'abi', 'domain', 'from-block']);
 
 // 单文件二进制里用实际 exe 名，源码/包装脚本模式统一用 tapeforge。
 const BUNDLED = typeof __TAPEFORGE_BUNDLED__ !== 'undefined'
@@ -104,6 +106,18 @@ function usage() {
   ${PROG} bind --site 27.2.2 --months 1 --key env:TAPEPACK_PRIVATE_KEY --dry-run
   说明：新容器 open 后还需要 DomainBinding.bind 激活；X Layer 当前 monthlyFee 为 0 时也应调用一次，
         value = months × monthlyFee，months 1–120。持有人才能调用。
+
+自有域名（绑定到已有容器）：
+  ${PROG} domain list --site 275.2.265 [--full] [--no-cache] [--json]
+  ${PROG} domain check app.example.com --site 275.2.265
+  ${PROG} domain bind app.example.com --site 275.2.265 --months 12 --dry-run
+  ${PROG} domain bind app.example.com --site 275.2.265 --months 12 --agent --yes
+  ${PROG} domain renew app.example.com --site 275.2.265 --months 12 --agent --yes
+  ${PROG} domain unbind app.example.com --site 275.2.265 --agent --yes
+  说明：共用 DomainBinding 合约；绑定只产生 gas。DNS 需加两条记录：
+        TXT  _tapeout.<域名> = 容器地址；CNAME <域名> = xlayer-origin.hashport.org。
+        根域名不能 CNAME（用子域名或 ALIAS/ANAME）；两条记录先保持「仅 DNS / 灰云」。
+        绑定后网关接入并签发 HTTPS 通常几分钟；domain check 会同时查链上、TXT、CNAME 和响应头。
 
 发布（不收费）：
   ${PROG} publish <产物目录> --site 1.2.344 --key env:TAPEPACK_PRIVATE_KEY [--yes]
@@ -942,6 +956,168 @@ async function cmdContract(opts, positional) {
   throw new Error('未知 contract 子命令；可选 compile / deploy / call');
 }
 
+async function cmdDomain(opts, positional) {
+  const sub = positional[0];
+  const domainArg = positional[1] || opts.domain;
+  if (!sub || sub === 'help') {
+    log('用法：');
+    log(`  ${PROG} domain list --site 275.2.265 [--full] [--no-cache] [--json]`);
+    log(`  ${PROG} domain check app.example.com --site 275.2.265`);
+    log(`  ${PROG} domain bind app.example.com --site 275.2.265 --months 12 --dry-run`);
+    log(`  ${PROG} domain bind app.example.com --site 275.2.265 --months 12 --agent --yes`);
+    log(`  ${PROG} domain unbind app.example.com --site 275.2.265 --agent --yes`);
+    return;
+  }
+  if (!['list', 'check', 'bind', 'renew', 'unbind'].includes(sub)) {
+    throw new Error('未知 domain 子命令；可选 list / check / bind / renew / unbind');
+  }
+  if (sub !== 'list' && !domainArg) throw new Error(`domain ${sub} 需要域名，例如 app.example.com`);
+
+  if (opts.agent && opts.key) throw new Error('--agent 和 --key 只能选一个');
+  const rpcUrl = await pickRpc(opts);
+  const domain = sub === 'list' ? null : normalizeDomain(domainArg);
+
+  let site = null;
+  let container = opts.container ? getAddress(opts.container) : null;
+  if (!container) {
+    if (!opts.site) throw new Error(`domain ${sub} 需要 --site（如 275.2.265）或 --container`);
+    site = await resolveSite(rpcUrl, opts.site, opts.agent ? await agentWalletAddress() : '');
+    if (!site.opened) throw new Error(`站点 ${site.short} 容器尚未开通`);
+    container = site.container;
+  }
+
+  if (sub === 'list') {
+    if (!opts.quiet) log(`扫描 DomainBinding 的 Bound 日志（容器 ${shortAddress(container)}；默认最近 100 万块，--full 从 ${CHAIN.bindingBlock} 全量扫，结果会缓存）…`);
+    const rows = await scanDomainBindings({
+      rpcUrl,
+      logRpc: opts.rpc || CHAIN.logRpc,
+      container,
+      noCache: Boolean(opts['no-cache'] || opts['refresh']),
+      fromBlock: opts['from-block'] ? Number(opts['from-block']) : (opts.full ? CHAIN.bindingBlock : undefined),
+      onProgress: opts.quiet ? null : (done, total, hits) => {
+        if (done === total || done % 100 === 0) log(`  已扫 ${done}/${total} 段，命中 ${hits} 条`);
+      },
+    });
+    if (opts.json) {
+      console.log(JSON.stringify({ ok: true, container, domains: rows }, null, 2));
+      return;
+    }
+    if (rows.length === 0) {
+      log('这个容器还没有绑定自有域名。');
+    } else {
+      log('域名'.padEnd(36) + ' 容器       状态    到期');
+      for (const r of rows) log(formatDomainRow(r));
+    }
+    return;
+  }
+
+  const months = Number(opts.months ?? 12);
+  if (!Number.isInteger(months) || months < 1 || months > 120) throw new Error('--months 必须是 1-120 的整数');
+  const state = await readDomainState(rpcUrl, domain, container);
+  const feeLabel = (wei) => (BigInt(wei) === 0n ? '0' : formatEther(BigInt(wei)));
+  if (!state.containerLive) throw new Error(`容器 ${container} 在 DomainBinding 里不是 live，不能绑定域名`);
+
+  if (sub === 'check') {
+    const dns = await checkDomainDns(domain, container);
+    const ok = state.live && dns.txtOk && dns.cnameOk !== false;
+    if (opts.json) {
+      console.log(JSON.stringify({ ok, onchain: state, dns }, null, 2));
+    } else {
+      log(`域名      ${domain}`);
+      log(`容器      ${container}`);
+      log(`链上      ${state.live ? '已绑定' : '未绑定'}${state.paidUntil ? `，到期 ${new Date(state.paidUntil * 1000).toISOString().slice(0, 10)}` : ''}`);
+      log(`TXT       ${dns.txtOk ? '正确' : '未就绪'} ${dns.txtHost} → ${dns.txtFound.join(' / ') || '(空)'}`);
+      log(`CNAME     ${dns.cnameOk === null ? '未检测到' : dns.cnameOk ? '正确' : '不匹配'} ${domain} → ${dns.cnameFound.join(' / ') || '(空)'}（目标 ${dns.cnameTarget}）`);
+      log(`响应头    ${dns.headerOk === null ? '未检测到' : dns.headerOk ? '正确' : '不匹配'} x-tapeout-container=${dns.headerValue || '(空)'}`);
+      for (const r of dnsRecords(domain, container)) log(`DNS 记录  ${r.type.padEnd(5)} ${r.host} → ${r.value}`);
+      if (!ok) log('提示：DNS 记录生效有延迟；网关签发 HTTPS 可能在绑定后几分钟。');
+    }
+    if (!ok) process.exitCode = 3;
+    return;
+  }
+
+  if (sub === 'unbind') {
+    const bound = state.live || state.paidUntil > 0;
+    if (!bound) {
+      if (opts.json) console.log(JSON.stringify({ ok: true, noop: true, domain, container }, null, 2));
+      else log('这个域名没有绑定到这个容器，无需 unbind。');
+      return;
+    }
+    if (!opts['dry-run'] && !opts.yes) throw new Error('解绑会发链上交易；先加 --dry-run 查看，确认后加 --yes');
+    const address = opts.agent ? await agentWalletAddress() : (opts.key ? keyAddress(readKey(opts.key)) : (opts.address || ''));
+    const data = DOMAIN_IFACE.encodeFunctionData('unbind', [domain, container]);
+    log(`域名      ${domain}`);
+    log(`容器      ${container}`);
+    log(`动作      unbind`);
+    if (opts['dry-run']) {
+      log(`data      ${data}`);
+      log('dry-run：没有发送交易。');
+      if (opts.json) console.log(JSON.stringify({ ok: true, dryRun: true, action: 'unbind', domain, container, data }, null, 2));
+      return;
+    }
+    if (!opts.agent && !opts.key) throw new Error('unbind 需要 --agent 或 --key env:TAPEPACK_PRIVATE_KEY');
+    const packDir = path.resolve(opts.out || path.join(process.cwd(), '.tapepack-bind'));
+    fs.mkdirSync(packDir, { recursive: true });
+    const call = { op: 'domain-unbind', key: `domain-unbind-${domain}`, target: CHAIN.binding, data, value: '0', gas: 200_000n, path: domain };
+    const result = opts.agent
+      ? await sendPlanWithAgent({ packDir, calls: [call], address, rpcUrl, container, strategy: 'tapeforge-domain', noResume: true })
+      : await sendPlan({ packDir, calls: [call], key: readKey(opts.key), address, rpcUrl, container, noResume: true });
+    const sent = result.sent?.[0];
+    if (sent?.hash) {
+      const provider = new JsonRpcProvider(rpcUrl, CHAIN.id, { staticNetwork: true });
+      const receipt = await provider.waitForTransaction(sent.hash, 1, 180_000);
+      if (!receipt || Number(receipt.status) !== 1) throw new Error(`unbind 交易失败：${sent.hash}`);
+    }
+    log(`unbind 完成：${sent?.hash || '-'}`);
+    if (opts.json) console.log(JSON.stringify({ ok: true, action: 'unbind', domain, container, sent }, null, 2));
+    return;
+  }
+
+  // bind / renew
+  const dryRun = Boolean(opts['dry-run']);
+  if (!dryRun && !opts.yes) throw new Error('绑定域名会发链上交易；先加 --dry-run 查看，确认后加 --yes');
+  if (!dryRun && !opts.agent && !opts.key) throw new Error('需要 --agent 或 --key env:TAPEPACK_PRIVATE_KEY');
+  const key = !opts.agent && opts.key ? readKey(opts.key) : null;
+  const address = opts.agent ? await agentWalletAddress() : (key ? keyAddress(key) : (opts.address || ''));
+  const value = state.monthlyFeeWei !== '0' ? BigInt(state.monthlyFeeWei) * BigInt(months) : 0n;
+  const data = DOMAIN_IFACE.encodeFunctionData('bind', [domain, container, months]);
+
+  log(`域名      ${domain}`);
+  log(`容器      ${container}`);
+  log(`动作      ${sub}`);
+  log(`期限      ${months} 个月`);
+  log(`月费      ${feeLabel(state.monthlyFeeWei)} OKB / 30 天 × ${months} = ${feeLabel(value)} OKB`);
+  log(`链上状态  ${state.live ? '已绑定' : '未绑定'}`);
+  for (const r of dnsRecords(domain, container)) log(`DNS 记录  ${r.type.padEnd(5)} ${r.host} → ${r.value}`);
+  if (dryRun) {
+    log(`data      ${data}`);
+    log('dry-run：没有发送交易。');
+    if (opts.json) console.log(JSON.stringify({ ok: true, dryRun: true, action: sub, domain, container, months, monthlyFeeWei: state.monthlyFeeWei, valueWei: String(value), data }, null, 2));
+    return;
+  }
+  if (!address) throw new Error('缺少发送地址');
+  if (!opts.agent && !key) throw new Error('需要 --agent 或 --key');
+
+  const packDir = path.resolve(opts.out || path.join(process.cwd(), '.tapepack-bind'));
+  fs.mkdirSync(packDir, { recursive: true });
+  const call = { op: `domain-${sub}`, key: `domain-${sub}-${domain}-${months}`, target: CHAIN.binding, data, value: String(value), gas: 250_000n, path: domain };
+  const result = opts.agent
+    ? await sendPlanWithAgent({ packDir, calls: [call], address, rpcUrl, container, strategy: 'tapeforge-domain', noResume: true })
+    : await sendPlan({ packDir, calls: [call], key, address, rpcUrl, container, noResume: true });
+  const sent = result.sent?.[0];
+  if (sent?.hash) {
+    const provider = new JsonRpcProvider(rpcUrl, CHAIN.id, { staticNetwork: true });
+    const receipt = await provider.waitForTransaction(sent.hash, 1, 180_000);
+    if (!receipt || Number(receipt.status) !== 1) throw new Error(`domain ${sub} 交易失败：${sent.hash}`);
+  }
+  const after = await readDomainState(rpcUrl, domain, container);
+  log(`${sub} 完成：${after.live ? '链上已生效' : '交易已上链，但还没读到生效状态'}`);
+  log('下一步：加好 TXT/CNAME，等 DNS 生效；' + `${PROG} domain check ${domain} --site ${opts.site || container}`);
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, action: sub, domain, container, months, monthlyFeeWei: state.monthlyFeeWei, valueWei: String(value), onchain: after, sent }, null, 2));
+  }
+}
+
 async function cmdDoctor(opts, command = 'doctor') {
   const result = await runDoctor({
     fix: command === 'setup' || Boolean(opts.fix),
@@ -982,6 +1158,7 @@ async function main() {
   if (cmd === 'sites' || cmd === 'mysites') return cmdSites(opts, positional);
   if (cmd === 'circuits' || cmd === 'owned' || cmd === 'boards') return cmdCircuits(opts);
   if (cmd === 'bind' || cmd === 'activate') return cmdBind(opts);
+  if (cmd === 'domain' || cmd === 'domains') return cmdDomain(opts, positional);
   if (cmd === 'publish' || cmd === 'push') return cmdPublish(opts, positional);
   if (cmd === 'deploy' || cmd === 'all') return cmdDeploy(opts, positional);
   if (cmd === 'contract') return cmdContract(opts, positional);
