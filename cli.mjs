@@ -981,7 +981,7 @@ async function cmdDomain(opts, positional) {
   let container = opts.container ? getAddress(opts.container) : null;
   if (!container) {
     if (!opts.site) throw new Error(`domain ${sub} 需要 --site（如 275.2.265）或 --container`);
-    site = await resolveSite(rpcUrl, opts.site, opts.agent ? await agentWalletAddress() : '');
+    site = await resolveSite(rpcUrl, opts.site, opts.agent && !opts['dry-run'] ? await agentWalletAddress() : '');
     if (!site.opened) throw new Error(`站点 ${site.short} 容器尚未开通`);
     container = site.container;
   }
@@ -1044,7 +1044,7 @@ async function cmdDomain(opts, positional) {
       return;
     }
     if (!opts['dry-run'] && !opts.yes) throw new Error('解绑会发链上交易；先加 --dry-run 查看，确认后加 --yes');
-    const address = opts.agent ? await agentWalletAddress() : (opts.key ? keyAddress(readKey(opts.key)) : (opts.address || ''));
+    const address = opts.agent ? (opts['dry-run'] ? '' : await agentWalletAddress()) : (opts.key ? keyAddress(readKey(opts.key)) : (opts.address || ''));
     const data = DOMAIN_IFACE.encodeFunctionData('unbind', [domain, container]);
     log(`域名      ${domain}`);
     log(`容器      ${container}`);
@@ -1078,7 +1078,7 @@ async function cmdDomain(opts, positional) {
   if (!dryRun && !opts.yes) throw new Error('绑定域名会发链上交易；先加 --dry-run 查看，确认后加 --yes');
   if (!dryRun && !opts.agent && !opts.key) throw new Error('需要 --agent 或 --key env:TAPEPACK_PRIVATE_KEY');
   const key = !opts.agent && opts.key ? readKey(opts.key) : null;
-  const address = opts.agent ? await agentWalletAddress() : (key ? keyAddress(key) : (opts.address || ''));
+  const address = opts.agent ? (dryRun ? '' : await agentWalletAddress()) : (key ? keyAddress(key) : (opts.address || ''));
   const value = state.monthlyFeeWei !== '0' ? BigInt(state.monthlyFeeWei) * BigInt(months) : 0n;
   const data = DOMAIN_IFACE.encodeFunctionData('bind', [domain, container, months]);
 
